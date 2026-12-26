@@ -79,9 +79,7 @@
     bits = []; past = []; wait = 0; clearT = 0; held.length = 0; queued = null;
     Scene.setStage(st, i);
   }
-  const TITLE = 10;                        // タイトルは何も押さなくても、この秒数でマップへ
-  let titleT = 0;
-  const toTitle = () => { mode = 'title'; titleT = 0; };
+  const toTitle = () => { mode = 'title'; };
   const toMap = () => { mode = 'map'; freshT = 0; };
   // ---- Undo ----
   let past = [];                           // 1マス動く前・箱を壊す前のようす
@@ -105,7 +103,9 @@
     wake();
     if (fade) return;
     if (mode === 'title') {
-      sfx.start(); go(toMap);              // どのボタンでもよい
+      // 上下でスタートとヘルプをえらぶ。何もえらんでいなければスタート
+      if (k === 'up' || k === 'down') (k === 'up' ? startBtn : helpBtn).focus({ focusVisible: true });
+      else if (k === 'a') { if (document.activeElement === helpBtn) openHelp(); else { sfx.start(); go(toMap); } }
       return;
     }
     if (mode === 'map') {
@@ -128,8 +128,7 @@
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (apps.open || license.open) return;
-    if (mode === 'title' && (e.target === appsBtn || e.target === copyBtn) && /^( |Enter)$/.test(e.key)) return;      // タイトルにあるボタンは標準の動きで押せるように
-    if (mode === 'title') { if (!e.repeat && !/^(F\d+|Shift|Tab)$/.test(e.key)) { e.preventDefault(); press('a'); } return; }
+    if (mode === 'title' && [appsBtn, copyBtn, startBtn, helpBtn].includes(e.target) && /^( |Enter)$/.test(e.key)) return;      // タイトルにあるボタンは標準の動きで押せるように
     if (e.key.toLowerCase() === 'm' || e.code === 'KeyM') { if (!e.repeat) { if (menu.open) menu.close(); else openMenu(); } return; }
     if (modal()) return;
     // 文字キーは配列に合わせて刻印（e.key）を優先する
@@ -161,15 +160,12 @@
   });
   addEventListener('pointercancel', e => { if (finger && finger.id === e.pointerId) finger = null; });
   function flick(dir) {
-    if (mode === 'map' || mode === 'title') { press(dir); return; }
+    if (mode === 'map') { press(dir); return; }
     if (mode === 'play' && !fade && !card && !clearT) queued = 'flick ' + dir;
   }
   function tap(cx, cy) {
     const r = hud.getBoundingClientRect(), k = 1280 / r.width, x = (cx - r.left) * k, y = (cy - r.top) * k;
-    if (mode === 'title') {
-      press('a');
-      return;
-    }
+    if (mode === 'title') return;          // スタートとヘルプは、それぞれのボタンで
     if (mode === 'map') {
       const h = StageMap.hit(x, y);
       if (h === 'start') press('a'); else if (h === 'back') press('quit');
@@ -185,7 +181,10 @@
   }
 
   // ---- メニュー ----
-  const menu = $('menu'), help = $('help'), apps = $('apps'), appsBtn = $('appsBtn'), modal = () => menu.open || help.open || apps.open || license.open, license = $('license'), copyBtn = $('copyBtn');
+  const menu = $('menu'), help = $('help'), apps = $('apps'), appsBtn = $('appsBtn'), modal = () => menu.open || help.open || apps.open || license.open, license = $('license'), copyBtn = $('copyBtn'), startBtn = $('startBtn'), helpBtn = $('helpBtn');
+  const openHelp = () => { help.showModal(); help.scrollTop = 0; };
+  startBtn.addEventListener('click', () => { wake(); if (mode === 'title' && !fade && !modal()) { sfx.start(); go(toMap); } });
+  helpBtn.addEventListener('click', () => { wake(); if (mode === 'title' && !fade && !modal()) openHelp(); });
   function openMenu() { wake(); if (mode === 'play' && !fade && !modal()) { held.length = 0; queued = null; menu.querySelector('[data-m=undo]').disabled = !canUndo(); menu.showModal(); } }
   for (const id of ['menuBtn', 'menuKey']) $(id).addEventListener('click', openMenu);
   $('menuKey').addEventListener('mousedown', e => e.preventDefault());      // 押したあとスペースキーなどで開かないように
@@ -196,7 +195,7 @@
     if (!m && e.target !== d) return;
     if (m === 'sound') { muted = !muted; if (ac) BGM.mute(ac, muted); e.target.textContent = 'サウンド：' + (muted ? 'オフ' : 'オン'); return; }
     d.close();
-    if (m === 'help') help.showModal();
+    if (m === 'help') openHelp();
     if (m === 'undo') press('undo');
     if (m === 'retry') press('y');
     if (m === 'title' && !fade) go(toTitle);
@@ -252,7 +251,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     if (a === 'no' || (e.target === apps && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom))) apps.close();
   });
   apps.addEventListener('close', () => appsBtn.focus());
-  for (const el of [apps, appsBtn, license, copyBtn]) el.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); });      // 押しっぱなしで開閉をくり返さないように
+  for (const el of [apps, appsBtn, license, copyBtn, help, startBtn, helpBtn]) el.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); });      // 押しっぱなしで開閉をくり返さないように
   // ゲームパッド（ボタンの位置は Switch と同じ: 右 = A、下 = B、左 = Y）
   const padOld = {};
   function pollPad() {
@@ -299,7 +298,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     pollPad();
     if (fade) { fade.t += dt / .28; if (fade.t >= 1 && !fade.done) { fade.done = true; fade.f(); } if (fade.t >= 2) fade = null; }
     if (modal()) return;
-    if (mode === 'title') { titleT += dt; if (titleT >= TITLE && !fade) go(toMap); return; }
+    if (mode === 'title') return;
     if (mode === 'end') { endT += dt; return; }
     if (mode === 'map') { if (!fade || fade.done) freshT += dt; return; }
     if (mode !== 'play') return;
@@ -388,8 +387,8 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     g.fillStyle = '#60e2e8'; g.fillRect(0, 0, 1280, 720);
     g.imageSmoothingEnabled = false;
     const put = (c, dx = 0, dy = 0) => g.drawImage(c, AX + dx, AY + dy, 72 * DOT, 62 * DOT);
-    put(face, ...run(now)); drawSweat(); put(ttl);
-    put(late, Math.floor(now * 3) % 2 * 3, 0);
+    put(face, ...run(now)); drawSweat();
+    put(ttl, -265); put(late, 280 + Math.floor(now * 3) % 2 * 3, 0);      // 題名は左、「ちこくちこく」は右によせる
     g.imageSmoothingEnabled = true;
   }
   function drawHud() {
@@ -455,6 +454,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     resize();
     const cl = document.body.classList, playing = mode === 'play' && !card && !clearT;
     cl.toggle('title', mode === 'title');
+    $('titleBtns').style.opacity = fade ? Math.abs(1 - fade.t) : 1;      // 黒い幕といっしょに消える
     cl.toggle('play', playing); cl.toggle('sumo', playing && st.active === 'sumo' && !st.sumo.out);
     if (mode === 'play' && !card) draw3D(); else if (mode === 'end') drawHall();
     g.setTransform(hud.width / 1280, 0, 0, hud.height / 720, 0, 0); g.clearRect(0, 0, 1280, 720);

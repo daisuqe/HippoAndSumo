@@ -40,6 +40,17 @@
   #appsBtn:hover { opacity: 1; }
   #appsBtn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
   #screen #appsBtn canvas { position: static; width: 48px; height: 48px; image-rendering: pixelated; }
+  /* タイトル画面の中央下。スタートとヘルプ。大きさは絵の幅（--w）に合わせる */
+  #titleBtns { --w: min(100vw, 177.78dvh); display: none; position: fixed; z-index: 1; left: 50%; bottom: calc(50dvh - var(--w) * .23); gap: calc(var(--w) * .017); transform: translateX(-50%); }
+  .title #titleBtns { display: flex; flex-direction: column; }
+  #titleBtns button { width: calc(var(--w) * .178); height: calc(var(--w) * .062); padding: 0; border: 0; border-radius: calc(var(--w) * .008); background: #d9573f; box-shadow: 0 calc(var(--w) * .006) 0 #97331f; color: #fff; font: 400 calc(var(--w) * .0335)/1 Yodaka, sans-serif; white-space: nowrap; cursor: pointer; }
+  #titleBtns #helpBtn { background: #2f7d3a; box-shadow: 0 calc(var(--w) * .006) 0 #1b5225; }
+  #titleBtns button:hover { filter: brightness(1.1); }
+  #titleBtns button:active { transform: translateY(calc(var(--w) * .004)); box-shadow: none; }
+  #titleBtns button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  /* 縦長の画面では、絵の下に大きく置く */
+  @media (max-aspect-ratio: 3/4) { #titleBtns { --w: 720px; bottom: auto; top: calc(50dvh + min(100vw, 177.78dvh) * 9 / 32 + 16px); } }
+  .touch .pc, body:not(.touch) .tc { display: none; }
   /* タイトル画面の一番下。著作権の表示（押すと LICENSE を出す） */
   #copyBtn { --w: min(100vw, 177.78dvh); display: none; position: fixed; z-index: 1; left: calc(50vw - var(--w) / 2); bottom: calc(50dvh - var(--w) * 9 / 32); padding: 10px 10px 3px; border: 0; background: none; color: #17454a; opacity: .65; font: 400 14.286px/1 Yodaka, sans-serif; white-space: nowrap; cursor: pointer; }
   .title #copyBtn { display: block; }
@@ -82,6 +93,7 @@
     <button data-m="title" class="sub">タイトルにもどる</button>
   </div>
 </dialog>
+<div id="titleBtns"><button id="startBtn" type="button">スタート</button><button id="helpBtn" type="button">ヘルプ</button></div>
 <button id="copyBtn" type="button">© 2026 daisuqe. All rights reserved.</button>
 <dialog id="license" aria-labelledby="licenseT">
   <h2 id="licenseT">LICENSE</h2>
@@ -96,8 +108,9 @@
   <h2 id="helpT">ヘルプ</h2>
   <dl>
     <dt>ゴール</dt><dd>カバとお相撲さんの二人を、矢印の方向へ出すとクリア。</dd>
-    <dt>フリック</dt><dd>その方向を向きます。もう向いていれば、1マス進みます。</dd>
-    <dt>キャラをタップ</dt><dd>動かすキャラを切り替えます。</dd>
+    <dt class="pc">キー</dt><dd class="pc">↑↓←→：いどう　Z：こうたい　X：ハリテ<br>R：リトライ　U：Undo　M：メニュー</dd>
+    <dt class="tc">フリック</dt><dd class="tc">その方向を向きます。もう向いていれば、1マス進みます。</dd>
+    <dt class="tc">キャラをタップ</dt><dd class="tc">動かすキャラを切り替えます。</dd>
     <dt>マップ</dt><dd>クリアしたステージの上下左右が遊べるようになります。右上ほど難しくなります。</dd>
     <dt>カバ</dt><dd>水の中を泳いで、箱を押します。箱の向こうに箱があるときや、お相撲さんが乗っているときは押せません。</dd>
     <dt>お相撲さん</dt><dd>地面と箱の上を歩きます。箱のほうを向いて「ハリテ」を押すと、箱を壊せます。</dd>
