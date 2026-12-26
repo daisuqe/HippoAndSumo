@@ -34,22 +34,27 @@
   };
 
   // ---- 進みぐあい ----
-  const KEY = 'hippo-and-sumo-7';
-  let open = 0; try { open = Math.min(STAGES.length - 1, Math.max(0, parseInt(localStorage.getItem(KEY), 10) || 0)); } catch (e) { /* 保存なし */ }
-  const save = n => { if (n > open) { open = n; try { localStorage.setItem(KEY, n); } catch (e) { /* 保存なし */ } } };
+  // ステージの id ごとに最少の歩数を残す（並び順を変えても消えないように）
+  const KEY = 'hippo-and-sumo-map';
+  let data = { best: {}, last: '' };
+  try { const d = JSON.parse(localStorage.getItem(KEY)); if (d && d.best) data = d; } catch (e) { /* 保存なし */ }
+  const store = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* 保存なし */ } };
+  const best = i => data.best[STAGES[i].id] || 0, done = i => best(i) > 0;
+  const sumBest = skip => STAGES.reduce((n, _, i) => n + (i === skip ? 0 : best(i)), 0);
 
-  let mode = 'title', sel = open, stage = 0, total = 0, st = null, now = 0;
+  let mode = 'title', sel = Math.max(0, STAGES.findIndex(s => s.id === data.last)), stage = 0, total = 0, st = null, now = 0;
   let act = {}, crates = new Map(), bits = [], shake = 0, wait = 0, clearT = 0, fade = null, sweat = 0;
-  let card = 0, results = [], endT = 0;      // ステージ名の表示の残り時間、ステージごとの歩数
+  let card = 0, endT = 0, fresh = new Set(), freshT = 0;      // ステージ名の表示の残り時間、新しく遊べるようになったステージ
   const pad = n => String(n).padStart(3, '0');
 
   function load(i, showCard) {
-    card = showCard ? 1.7 : 0; stage = i; st = Rules.parse(STAGES[i]);
+    card = showCard ? 1.7 : 0; stage = i; st = Rules.parse(STAGES[i]); total = sumBest(i); sel = i; data.last = STAGES[i].id; store();
     for (const w of ['sumo', 'hippo']) act[w] = { x: st[w].x, y: st[w].y, fx: st[w].x, fy: st[w].y, t: 1, len: STEP, yaw: 0, walk: 0, bump: 0, punch: 0, push: 0, gone: false };
     crates = new Map(st.boxes.map(b => [b, { x: b.x, y: b.y, sink: 0 }]));
     bits = []; wait = 0; clearT = 0; held.length = 0; queued = null;
     Scene.setStage(st);
   }
+  const toMap = () => { mode = 'map'; freshT = 0; };
   // 黒い幕でつなぐ
   const go = f => { if (!fade) fade = { t: 0, f, done: false }; };
 
@@ -60,13 +65,17 @@
     wake();
     if (fade) return;
     if (mode === 'title') {
-      if (k === 'left' && sel > 0) { sel--; sfx.bump(); }
-      if (k === 'right' && sel < open) { sel++; sfx.bump(); }
-      if (k === 'a') { sfx.start(); total = 0; results = []; go(() => { mode = 'play'; load(sel, true); }); }
+      if (k === 'a') { sfx.start(); go(toMap); }
       return;
     }
-    if (mode === 'end') { if (k === 'a') go(() => { mode = 'title'; sel = 0; }); return; }
-    if (k === 'quit') { go(() => { mode = 'title'; sel = Math.min(stage, open); }); return; }
+    if (mode === 'map') {
+      if (isDir(k)) { const n = StageMap.move(sel, k); if (n !== sel) { sel = n; sfx.sumo(); } }
+      if (k === 'quit') go(() => { mode = 'title'; });
+      if (k === 'a') { if (StageMap.playable(done, sel)) { sfx.start(); go(() => { mode = 'play'; load(sel, true); }); } else sfx.bump(); }
+      return;
+    }
+    if (mode === 'end') { if (k === 'a') go(toMap); return; }
+    if (k === 'quit') { go(toMap); return; }
     if (clearT) return;
     if (card) { if (k === 'a') card = Math.min(card, .01); return; }
     if (isDir(k)) { held.push(k); queued = k; }
@@ -107,14 +116,19 @@
   });
   addEventListener('pointercancel', e => { if (finger && finger.id === e.pointerId) finger = null; });
   function flick(dir) {
-    if (mode === 'title') { if (dir === 'left') press('right'); if (dir === 'right') press('left'); return; }   // ページをめくる向き
+    if (mode === 'map') { press(dir); return; }
     if (mode === 'play' && !fade && !card && !clearT) queued = 'flick ' + dir;
   }
   function tap(cx, cy) {
     const r = hud.getBoundingClientRect(), k = 1280 / r.width, x = (cx - r.left) * k, y = (cy - r.top) * k;
     if (mode === 'title') {
-      if (open > 0 && y > 600 && y < 760 && x > PILL.x - 20) press(x < PILL.x + PILL.w * .32 ? 'left' : x > PILL.x + PILL.w * .68 ? 'right' : 'a');
-      else press('a');
+      press('a');
+      return;
+    }
+    if (mode === 'map') {
+      const h = StageMap.hit(x, y);
+      if (h === 'start') press('a'); else if (h === 'back') press('quit');
+      else if (h >= 0) { if (h === sel) press('a'); else { sel = h; sfx.sumo(); } }
       return;
     }
     if (mode === 'end' || card) { press('a'); return; }
@@ -176,6 +190,7 @@
     if (fade) { fade.t += dt / .28; if (fade.t >= 1 && !fade.done) { fade.done = true; fade.f(); } if (fade.t >= 2) fade = null; }
     if (modal()) return;
     if (mode === 'end') { endT += dt; return; }
+    if (mode === 'map') { if (!fade || fade.done) freshT += dt; return; }
     if (mode !== 'play') return;
     if (card) { if (!fade) { card = Math.max(0, card - dt); if (!card) { card = .001; go(() => { card = 0; }); } } return; }
     let busy = false;
@@ -207,10 +222,15 @@
     const d = queued || (wait ? null : held[held.length - 1]);
     if (d) { queued = null; step(d); }
   }
-  function win() { clearT = .001; sfx.clear(); save(Math.min(stage + 1, STAGES.length - 1)); }
+  // 右上（最後）のステージをクリアすると、土俵の画面へ
+  function win() {
+    clearT = .001; sfx.clear();
+    const before = STAGES.map((_, i) => StageMap.playable(done, i));
+    data.best[STAGES[stage].id] = done(stage) ? Math.min(best(stage), st.steps) : st.steps; store();
+    fresh = new Set(STAGES.map((_, i) => i).filter(i => !before[i] && StageMap.playable(done, i)));
+  }
   function next() {
-    const steps = st.steps;
-    go(() => { total += steps; results[stage] = steps; if (stage + 1 < STAGES.length) load(stage + 1, true); else { mode = 'end'; endT = 0; Scene.setStage(Rules.parse(CLEAR_STAGE)); } });
+    go(() => { if (stage !== STAGES.length - 1) return toMap(); mode = 'end'; endT = 0; total = sumBest(-1); Scene.setStage(Rules.parse(CLEAR_STAGE)); });
   }
 
   // ---- 2D（タイトルと文字） ----
@@ -222,36 +242,43 @@
     return c;
   }
   const face = pixels(ART.face), ttl = pixels(ART.title), late = pixels(ART.late);
-  const PILL = { x: 1018, y: 654, w: 250, h: 50 };      // ステージを選ぶ所
+  const grassArt = image(TEX.grass);
   const DOT = 11.565, AX = 284.5, AY = 2.5;
   function text(s, x, y, size, align = 'center', weight = 600, col = '#eefaf0') { g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y); }
-  const DROPS = [[435, 18], [563, 28], [482, 235], [482, 385], [875, 152], [678, 338], [1000, 520], [300, 640]];
-  function drop(x, y) {
-    const d = DOT; x = Math.round(x); y = Math.round(y);
+  function drop(x, y, d) {
+    x = Math.round(x); y = Math.round(y);
     g.fillStyle = '#8fe6f2'; g.fillRect(x - d, y - 2 * d, 2 * d, 4 * d); g.fillRect(x - 2 * d, y - d, 4 * d, 2 * d);
     g.fillStyle = '#c4f2f6'; g.fillRect(x - d, y - 2 * d, 2 * d, 3 * d); g.fillRect(x - 2 * d, y - d, 3 * d, 2 * d);
     g.fillStyle = '#ffffff'; g.fillRect(x - d, y - d, d, d);
+  }
+  // タイトルのお相撲さんは右へ走っている。1歩ごとに上下にはずみ、前後にゆれる
+  const PACE = 2.7;                        // 1秒の歩数
+  const run = t => { const a = t * PACE * Math.PI; return [Math.sin(a * 2 + .7) * 13, (1 - Math.abs(Math.sin(a))) * 34]; };
+  // 走ると頭や肩から飛び散る汗。着地に合わせて出て、うしろ（左）へ飛んで落ちる
+  const SWEAT = [[560, 95], [545, 215], [600, 40], [720, 30], [540, 330], [870, 130], [900, 300], [600, 400], [650, 130], [880, 60]];
+  const rand = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
+  function drawSweat() {
+    const steps = 3, len = steps / PACE;      // 1つの汗は3歩ぶんの時間だけ飛ぶ
+    for (let i = 0; i < 18; i++) {
+      const p = now / len + (i % steps) / steps, n = Math.floor(p), t = (p - n) * len, id = i * 57 + n * 13, born = n * len - (i % steps) / steps * len;
+      const [sx, sy] = SWEAT[Math.floor(rand(id) * SWEAT.length)], [dx, dy] = run(born), front = sx > 800 && rand(id + 1) < .6;
+      const vx = front ? 90 + rand(id + 2) * 230 : -(170 + rand(id + 2) * 420), vy = -(120 + rand(id + 3) * 430), k = t / len;
+      g.globalAlpha = Math.min(1, (1 - k) * 4); drop(sx + dx + vx * t, sy + dy + vy * t + 520 * t * t, DOT * (.45 + rand(id + 4) * .55) * (1 - k * .35));
+    }
+    g.globalAlpha = 1;
   }
   function drawTitle() {
     g.fillStyle = '#60e2e8'; g.fillRect(0, 0, 1280, 720);
     for (const x of [-47, 105, 1030, 1184]) for (let y = -22; y < 720; y += 155) g.drawImage(touch ? pressTouch : pressA, x, y);
     g.imageSmoothingEnabled = false;
     const put = (c, dx = 0, dy = 0) => g.drawImage(c, AX + dx, AY + dy, 65 * DOT, 62 * DOT);
-    put(face); put(ttl);
-    DROPS.forEach(([x, y], i) => drop(x, ((y - now * (22 + i * 5)) % 800 + 800) % 800 - 40));
+    put(face, ...run(now)); drawSweat(); put(ttl);
     put(late, Math.floor(now * 3) % 2 * 3, 0);
     g.imageSmoothingEnabled = true;
-    if (open > 0) {
-      Object.assign(PILL, touch ? { x: 868, y: 612, w: 400, h: 92 } : { x: 1018, y: 654, w: 250, h: 50 });
-      const { x, y, w, h } = PILL, z = h * .52, m = y + h / 2 + 1;
-      g.fillStyle = 'rgba(30,90,150,.88)'; g.beginPath(); g.roundRect(x, y, w, h, h / 2); g.fill();
-      text('ステージ ' + (sel + 1), x + w / 2, m, z, 'center', 700, '#fff');
-      if (sel > 0) text('◀', x + w * .1, m, z * .85, 'center', 700, '#fff'); if (sel < open) text('▶', x + w * .9, m, z * .85, 'center', 700, '#fff');
-    }
   }
   function drawHud() {
     if (st.look.includes('_')) { g.imageSmoothingEnabled = false; [246, 518, 798].forEach((x, i) => g.drawImage(touch ? doodleTouch : doodle, i * 64, 0, 64, 64, x, 445, 237, 237)); g.imageSmoothingEnabled = true; }
-    text(String(stage + 1), 1187, 176, 132, 'center', 700);
+    text(String(stage + 1), stage < 9 ? 1187 : 1176, 176, stage < 9 ? 132 : 112, 'center', 700);
         text('Step', 1193, 437, 32); text(pad(st.steps), 1193, 491, 42, 'center', 700);
     text('Total', 1193, 543, 32); text(String(total + st.steps).padStart(4, '0'), 1193, 604, 50, 'center', 700);
     if (!touch) {
@@ -267,7 +294,7 @@
   function drawCard() {
     g.fillStyle = '#d2f5ff'; g.fillRect(0, 0, 1280, 720);
     g.imageSmoothingEnabled = false; g.drawImage(cardArt, 61, -6, 43 * 19.29, 33 * 19.29); g.imageSmoothingEnabled = true;
-    text(String(stage + 1), 1036, 366, 440, 'center', 700, '#74bbff');
+    text(String(stage + 1), stage < 9 ? 1036 : 1068, 372, stage < 9 ? 440 : 280, 'center', 700, '#74bbff');
   }
   let shade = null;
   function drawEnd() {
@@ -276,9 +303,10 @@
       const q = shade.getContext('2d'); q.drawImage(banner, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(110,50,10,.4)'; q.fillRect(0, 0, 999, 999);
     }
     if (shade) { g.drawImage(shade, 285, 238); g.drawImage(banner, 250, 170); }
-    STAGES.forEach((_, i) => { const x = 333 + Math.floor(i / 3) * 239, y = 488 + (i % 3) * 68; text(String(i + 1), x, y, 52, 'center', 700, '#8ff08c'); text(pad(results[i] || 0), x + 102, y, 52, 'center', 700, '#fff'); });
-    text('Total', 1193, 543, 32); text(String(total).padStart(4, '0'), 1193, 604, 50, 'center', 700);
-    if (endT > 1.5) text(touch ? 'タップでタイトルへ' : 'A：タイトルへ', 930, 624, 28);
+    const n = STAGES.filter((_, i) => done(i)).length;
+    text('クリア', 340, 520, 46, 'left', 700, '#8ff08c'); text(`${n} / ${STAGES.length}`, 620, 520, 52, 'center', 700, '#fff');
+    text('Total', 340, 600, 46, 'left', 700, '#8ff08c'); text(String(total).padStart(4, '0'), 620, 600, 52, 'center', 700, '#fff');
+    if (endT > 1.5) text(touch ? 'タップでマップへ' : 'A：マップへ', 890, 646, 28);
   }
   // クリア画面: 二人が左から到着する
   function drawHall() {
@@ -314,7 +342,7 @@
     cl.toggle('play', playing); cl.toggle('sumo', playing && st.active === 'sumo' && !st.sumo.out);
     if (mode === 'play' && !card) draw3D(); else if (mode === 'end') drawHall();
     g.setTransform(hud.width / 1280, 0, 0, hud.height / 720, 0, 0); g.clearRect(0, 0, 1280, 720);
-    if (mode === 'title') drawTitle(); else if (mode === 'play') { if (card) drawCard(); else drawHud(); } else drawEnd();
+    if (mode === 'title') drawTitle(); else if (mode === 'map') StageMap.draw(g, { sel, best, done, fresh, freshT, now, touch, text, grass: grassArt }); else if (mode === 'play') { if (card) drawCard(); else drawHud(); } else drawEnd();
     if (fade) { g.globalAlpha = fade.t < 1 ? fade.t : 2 - fade.t; g.fillStyle = '#10281a'; g.fillRect(0, 0, 1280, 720); g.globalAlpha = 1; }
   }
   let last = 0;
@@ -324,7 +352,7 @@
   let ok = false; try { ok = await Scene.init(glc); } catch (e) { console.error(e); }
   if (!ok) { document.body.textContent = 'このブラウザでは WebGL2 が使えないため、遊べません。'; document.body.style.color = '#fff'; return; }
   // 開発用: コンソールから game.load(3) でステージ3へ
-  window.game = { load: n => { mode = 'play'; load(n - 1); }, press, release, get state() { return { mode, stage: stage + 1, total, fade: !!fade, clear: !!clearT, card: !!card, busy: !!st && (act.sumo.t < 1 || act.hippo.t < 1 || act.sumo.punch > 0), queued, st }; }, tick: s => { for (let i = 0; i < s * 60; i++) { now += 1 / 60; update(1 / 60); } draw(); } };
+  window.game = { load: n => { mode = 'play'; load(n - 1); }, press, release, get state() { return { mode, sel: sel + 1, stage: stage + 1, total, fade: !!fade, clear: !!clearT, card: !!card, busy: !!st && (act.sumo.t < 1 || act.hippo.t < 1 || act.sumo.punch > 0), queued, st }; }, tick: s => { for (let i = 0; i < s * 60; i++) { now += 1 / 60; update(1 / 60); } draw(); } };
   requestAnimationFrame(frame);
   })();
 })();
