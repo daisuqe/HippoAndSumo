@@ -116,7 +116,7 @@ layout(location=0) in vec3 p; uniform mat4 vp, m; void main(){ gl_Position=vp*m*
   const DFS = `#version 300 es
 precision mediump float; void main(){}`;
 
-  let gl, prog, dprog, tex, sfb, stex, ter = null, models = {}, list = [], u = {}, du = {};
+  let gl, prog, dprog, tex, sfb, stex, ter = null, decor = [], models = {}, list = [], u = {}, du = {};
   function program(v, f) {
     const p = gl.createProgram();
     [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(([t, src]) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); });
@@ -145,21 +145,25 @@ precision mediump float; void main(){}`;
 
   // ---- キャラクターと箱（右向き = +x） ----
   function makeModels() {
-    const skin = '#f4a98c', skin2 = '#e58f78', hair = '#272a3a', belt = '#2f7a58', white = '#f3efe6', ink = '#17151c';
+    const skin = '#f4a98c', skin2 = '#e58f78', hair = '#272a3a', white = '#f3efe6', ink = '#17151c';
     const pu = '#9684c2', pu2 = '#a897d0', pink = '#e0a5a0', tan = '#d99a8c';
     const M = () => new Mesh();
     // どちらも、角を落とした直方体の組み合わせ
     // お相撲さん。頭と体は1本の直方体で、首のくびれがない
-    const s = M();
-    s.cut(0, .68, 0, .56, 1.12, .6, skin, .1).cut(.03, .45, 0, .74, .56, .8, skin, .13);                       // 頭と体、おなか
-    s.cut(.03, .25, 0, .8, .15, .86, belt, .05).cut(.4, .19, 0, .1, .26, .24, belt, .03).cut(-.38, .3, 0, .12, .2, .2, '#28694c', .03);      // まわし
-    for (const z of [-1, 1]) s.cut(0, 1.07, .3 * z, .12, .17, .07, skin, .025);                             // 耳
-    s.cut(-.03, 1.22, 0, .58, .2, .62, hair, .08).cut(-.2, 1.06, 0, .26, .3, .62, hair, .07);
-    s.cut(-.1, 1.37, 0, .36, .12, .14, '#3b3f56', .035).cut(-.14, 1.375, 0, .08, .14, .17, white, .025).cut(.1, 1.38, 0, .11, .11, .27, '#3b3f56', .03);   // まげ
-    // 顔はタイトルの絵と同じ: 山形の太いまゆ、線のように閉じた目、横に長い赤い口。上から見るので縦は太めにしてある
-    for (const z of [-1, 1]) s.box(.274, 1.05, .118 * z, .03, .045, .165, ink).box(.274, 1.088, .112 * z, .03, .034, .1, ink).box(.274, .965, .118 * z, .03, .032, .135, ink);
-    s.box(.274, .845, 0, .03, .036, .25, '#de3e3e');
-    models.sumo = s.build();
+    const rikishi = (belt, belt2) => {
+      const s = M();
+      s.cut(0, .68, 0, .56, 1.12, .6, skin, .1).cut(.03, .45, 0, .74, .56, .8, skin, .13);                       // 頭と体、おなか
+      s.cut(.03, .25, 0, .8, .15, .86, belt, .05).cut(.4, .19, 0, .1, .26, .24, belt, .03).cut(-.38, .3, 0, .12, .2, .2, belt2, .03);      // まわし
+      for (const z of [-1, 1]) s.cut(0, 1.07, .3 * z, .12, .17, .07, skin, .025);                             // 耳
+      s.cut(-.03, 1.22, 0, .58, .2, .62, hair, .08).cut(-.2, 1.06, 0, .26, .3, .62, hair, .07);
+      s.cut(-.1, 1.37, 0, .36, .12, .14, '#3b3f56', .035).cut(-.14, 1.375, 0, .08, .14, .17, white, .025).cut(.1, 1.38, 0, .11, .11, .27, '#3b3f56', .03);   // まげ
+      // 顔はタイトルの絵と同じ: 山形の太いまゆ、線のように閉じた目、横に長い赤い口。上から見るので縦は太めにしてある
+      for (const z of [-1, 1]) s.box(.274, 1.05, .118 * z, .03, .045, .165, ink).box(.274, 1.088, .112 * z, .03, .034, .1, ink).box(.274, .965, .118 * z, .03, .032, .135, ink);
+      s.box(.274, .845, 0, .03, .036, .25, '#de3e3e');
+      return s.build();
+    };
+    models.sumo = rikishi('#2f7a58', '#28694c');
+    [['#b8433f', '#9c3532'], ['#3f62ad', '#345293'], ['#7a4a94', '#663c7d'], ['#3a3a48', '#2c2c38']].forEach((b, i) => { models['sumo' + i] = rikishi(...b); });   // 板の間でけいこを見ている人たち
     models.leg = M().cut(0, -.06, 0, .24, .3, .24, skin, .05).cut(.05, -.225, 0, .34, .11, .24, skin2, .04).build();
     models.arm = M().cut(.06, 0, 0, .3, .19, .19, skin, .05).cut(.235, 0, 0, .1, .175, .175, white, .03).cut(.335, 0, 0, .15, .18, .2, skin2, .045).build();
     // カバ
@@ -176,6 +180,7 @@ precision mediump float; void main(){}`;
     const c = M().box(0, 0, 0, .88, .88, .88, '#ffffff', L_WOOD), b = .13, e = .5 - b / 2, F = '#d8996f', F2 = '#c98a62';
     for (const i of [-e, e]) for (const j of [-e, e]) { c.box(0, i, j, 1 - 2 * b, b, b, F); c.box(i, j, 0, b, b, 1 - 2 * b, F); c.box(i, 0, j, b + .02, 1.02, b + .02, F2); }
     models.crate = c.build();
+    Object.assign(models, Decor.build(M));
     models.cube = M().box(0, 0, 0, 1, 1, 1, '#ffffff').build();
     // 選んでいるキャラを囲む八角形。back は奥がわの3辺だけ（壁に隠れないように別に描く）
     const R = .74;
@@ -193,7 +198,8 @@ precision mediump float; void main(){}`;
   }
 
   // ---- 地形 ----
-  function setStage(st) {
+  function setStage(st, seed = 0) {
+    decor = Decor.place(st, seed, W, H);
     if (ter) { gl.deleteBuffer(ter.b); gl.deleteVertexArray(ter.vao); }
     const m = new Mesh(), white = [1, 1, 1], theme = st.theme, wooden = theme !== 'grass';
     const kind = (x, y) => (y < 0 || y >= H) ? '#' : st.look[y * W + Math.max(0, Math.min(W - 1, x))];
@@ -267,7 +273,20 @@ precision mediump float; void main(){}`;
   const sun = norm([-.3, 1, -.14]);
   const add = (model, m, tint) => list.push({ g: models[model], m, tint });
 
+  // かざり。動物は顔が見えるように、お相撲さんと同じ角度だけ奥へ傾ける。ときどき小さくはねる
+  function drawDecor(time) {
+    for (const d of decor) {
+      if (d.k === 'sumo') {   // ときどき、ゆっくり四股をふむ
+        const c = (time + d.t) % (7 + d.t / 3), up = c < 1.6 ? Math.sin(c / 1.6 * Math.PI) : 0, side = Math.floor((time + d.t) / (7 + d.t / 3)) % 2 ? 1 : -1;
+        body('sumo' + d.belt, chain(T(d.x, HIGH + .02, d.y + .16 * d.s), RX(-LEAN), RY(d.yaw), RX(up * side * -.16), S(d.s)), 0, 0, up * side);
+        continue;
+      }
+      add('d_' + d.k, chain(T(d.x, HIGH, d.y + (d.animal ? .1 * d.s : 0)), RX(d.animal ? -LEAN : 0), RY(d.yaw), S(d.s), T(d.animal ? -.15 : 0, 0, 0)));
+    }
+  }
+
   function render(w, h, time, shake) {
+    drawDecor(time);
     const at = [10 + (shake ? shake[0] : 0), 0, 4.92 + (shake ? shake[1] : 0)];
     const vp = mul(persp(2 * Math.atan(5.53 / DIST), 1280 / 720, 20, 70), look([at[0], Math.cos(TILT) * DIST, at[2] + Math.sin(TILT) * DIST], at, [0, 0, -1]));
     const sm = mul(ortho(14.5, 9.5, 1, 60), look([10 + sun[0] * 30, sun[1] * 30, 5 + sun[2] * 30], [10, 0, 5], [0, 0, -1]));
@@ -296,11 +315,14 @@ precision mediump float; void main(){}`;
   function sumo(x, y, yaw, o) {   // o: walk(足の動き) punch(0〜1) hop lift
     const root = chain(T(x + .5, .02 + (o.hop || 0) + (o.lift || 0), y + LEAN_Z), RX(-LEAN), RY(yaw), RZ(-(o.punch || 0) * .35), S(1.16));
     const sw = Math.sin(o.walk * Math.PI * 2) * .5;
-    add('sumo', root);
-    add('leg', chain(root, T(0, .28, .17), RZ(sw))); add('leg', chain(root, T(0, .28, -.17), RZ(-sw)));
-    const p = o.punch || 0, up = p > 0 ? (p < .45 ? p / .45 * 1.3 : 1.3 - (p - .45) / .55 * 2.5) : 0;
-    add('arm', chain(root, T(.02, .72, .34), RY(p ? .25 : -.35), RZ(p ? up : -.55 + sw * .5)));
-    add('arm', chain(root, T(.02, .72, -.34), RY(p ? -.25 : .35), RZ(p ? up : -.55 - sw * .5)));
+    body('sumo', root, sw, o.punch || 0, 0);
+  }
+  // 頭と体、足、腕を組み立てる。sw 足の振り、p 張り手、lift 四股で上げる足（+ と - で左右）
+  function body(name, root, sw, p, lift) {
+    add(name, root);
+    for (const z of [1, -1]) { const l = Math.max(0, lift * z); add('leg', chain(root, T(0, .28 + l * .12, .17 * z), RX(-l * z * .9), RZ(sw * z))); }
+    const up = p > 0 ? (p < .45 ? p / .45 * 1.3 : 1.3 - (p - .45) / .55 * 2.5) : 0;
+    for (const z of [1, -1]) add('arm', chain(root, T(.02, .72, .34 * z), RY((p ? .25 : -.35) * z), RZ(p ? up : -.55 + sw * .5 * z)));
   }
   const hippo = (x, y, yaw, bob, push) => add('hippo', chain(T(x + .5, WATER + .42 + bob, y + .5), RY(yaw), RZ(push * .12), S(1.26, 1.16, 1.14)));
   const crate = (x, y, sink) => add('crate', chain(T(x + .5, -.49 + sink, y + .5), S(.98)));

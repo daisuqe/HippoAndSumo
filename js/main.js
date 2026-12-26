@@ -10,7 +10,8 @@
 
   // ---- 音 ----
   let ac = null, muted = false;
-  const wake = () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { /* 音なしで続ける */ } };
+  const wake = () => { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state !== 'running') ac.resume(); BGM.start(ac); } catch (e) { /* 音なしで続ける */ } };
+  document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });      // 画面を離れているあいだは鳴らさない
   function tone(f0, f1, len, type = 'square', vol = .05, at = 0) {
     if (!ac || muted) return;
     const t = ac.currentTime + at, o = ac.createOscillator(), a = ac.createGain();
@@ -25,8 +26,31 @@
     const s = ac.createBufferSource(), f = ac.createBiquadFilter(), a = ac.createGain();
     s.buffer = b; f.type = 'lowpass'; f.frequency.value = freq; a.gain.value = vol; s.connect(f).connect(a).connect(ac.destination); s.start();
   }
+  // お相撲さんの足音。大太鼓の「ドン」: 低い胴の鳴り + 皮の倍音 + バチの当たる音。右足と左足で少し高さを変える
+  let foot = 0;
+  function taiko() {
+    const k = (foot ^= 1) ? 1 : .9;
+    tone(120 * k, 62 * k, .32, 'sine', .105); tone(230 * k, 120 * k, .14, 'triangle', .05); noise(.035, 1500, .075);
+  }
+  // カバの足音。やわらかい水音: ふわっと立ち上がって引いていく「ちゃぷ」 + 泡の「ぽこ」。高さは毎回少し変える
+  function water() {
+    if (!ac || muted) return;
+    const t = ac.currentTime, len = .3, n = Math.floor(ac.sampleRate * len), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), a = ac.createGain(), k = .9 + Math.random() * .2;
+    s.buffer = b; f.type = 'bandpass'; f.Q.value = 1.6;
+    f.frequency.setValueAtTime(420 * k, t); f.frequency.exponentialRampToValueAtTime(950 * k, t + .07); f.frequency.exponentialRampToValueAtTime(320 * k, t + len);
+    a.gain.setValueAtTime(.0005, t); a.gain.linearRampToValueAtTime(.107, t + .05); a.gain.exponentialRampToValueAtTime(.0005, t + len);
+    s.connect(f).connect(a).connect(ac.destination); s.start(t);
+    [[.03, 340, .025], [.11, 480, .016]].forEach(([at, hz, vol]) => {          // 泡は音の高さがすっと上がる
+      const o = ac.createOscillator(), g = ac.createGain(), u = t + at;
+      o.type = 'sine'; o.frequency.setValueAtTime(hz * k, u); o.frequency.exponentialRampToValueAtTime(hz * k * 1.7, u + .08);
+      g.gain.setValueAtTime(.0005, u); g.gain.linearRampToValueAtTime(vol, u + .015); g.gain.exponentialRampToValueAtTime(.0005, u + .1);
+      o.connect(g).connect(ac.destination); o.start(u); o.stop(u + .1);
+    });
+  }
   const sfx = {
-    sumo: () => tone(150, 80, .08, 'triangle', .12), hippo: () => noise(.13, 900, .1), push: () => { noise(.2, 500, .25); tone(110, 70, .14, 'triangle', .1); },
+    pick: () => tone(150, 80, .08, 'triangle', .12), sumo: taiko, hippo: water, push: () => { noise(.2, 700, .5); tone(110, 70, .14, 'triangle', .22); },
     bump: () => tone(110, 80, .07, 'square', .025), swap: () => { tone(520, 520, .06); tone(780, 780, .09, 'square', .05, .06); },
     smash: () => { noise(.35, 2600, .5); tone(170, 40, .25, 'triangle', .3); }, miss: () => noise(.1, 1600, .06), out: () => { tone(620, 1100, .16, 'square', .04); },
     start: () => [523, 659, 784].forEach((f, i) => tone(f, f, .1, 'square', .05, i * .08)), retry: () => tone(500, 180, .2, 'square', .04),
@@ -53,7 +77,7 @@
     for (const w of ['sumo', 'hippo']) act[w] = { x: st[w].x, y: st[w].y, fx: st[w].x, fy: st[w].y, t: 1, len: STEP, yaw: 0, walk: 0, bump: 0, punch: 0, push: 0, gone: false };
     crates = new Map(st.boxes.map(b => [b, { x: b.x, y: b.y, sink: 0 }]));
     bits = []; past = []; wait = 0; clearT = 0; held.length = 0; queued = null;
-    Scene.setStage(st);
+    Scene.setStage(st, i);
   }
   const TITLE = 10;                        // タイトルは何も押さなくても、この秒数でマップへ
   let titleT = 0;
@@ -85,7 +109,7 @@
       return;
     }
     if (mode === 'map') {
-      if (isDir(k)) { const n = StageMap.move(sel, k); if (n !== sel) { sel = n; sfx.sumo(); } }
+      if (isDir(k)) { const n = StageMap.move(sel, k); if (n !== sel) { sel = n; sfx.pick(); } }
       if (k === 'quit') go(toTitle);
       if (k === 'a') { if (StageMap.playable(done, sel)) { sfx.start(); go(() => { mode = 'play'; load(sel, true); }); } else sfx.bump(); }
       return;
@@ -149,7 +173,7 @@
     if (mode === 'map') {
       const h = StageMap.hit(x, y);
       if (h === 'start') press('a'); else if (h === 'back') press('quit');
-      else if (h >= 0) { if (h === sel) press('a'); else { sel = h; sfx.sumo(); } }
+      else if (h >= 0) { if (h === sel) press('a'); else { sel = h; sfx.pick(); } }
       return;
     }
     if (mode === 'end' || card) { press('a'); return; }
@@ -170,7 +194,7 @@
   for (const d of [menu, help, license]) d.addEventListener('click', e => {
     const m = e.target.dataset.m;
     if (!m && e.target !== d) return;
-    if (m === 'sound') { muted = !muted; e.target.textContent = 'サウンド：' + (muted ? 'オフ' : 'オン'); return; }
+    if (m === 'sound') { muted = !muted; if (ac) BGM.mute(ac, muted); e.target.textContent = 'サウンド：' + (muted ? 'オフ' : 'オン'); return; }
     d.close();
     if (m === 'help') help.showModal();
     if (m === 'undo') press('undo');
@@ -312,7 +336,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
   }
   // 右上（最後）のステージをクリアすると、土俵の画面へ
   function win() {
-    clearT = .001; sfx.clear();
+    clearT = .001; sfx.clear(); if (ac) BGM.duck(ac, 1.2);
     const before = STAGES.map((_, i) => StageMap.playable(done, i));
     data.best[STAGES[stage].id] = done(stage) ? Math.min(best(stage), st.steps) : st.steps; store();
     fresh = new Set(STAGES.map((_, i) => i).filter(i => !before[i] && StageMap.playable(done, i)));
@@ -438,7 +462,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     if (fade) { g.globalAlpha = fade.t < 1 ? fade.t : 2 - fade.t; g.fillStyle = '#10281a'; g.fillRect(0, 0, 1280, 720); g.globalAlpha = 1; }
   }
   let last = 0;
-  function frame(t) { const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; now += dt; update(dt); draw(); requestAnimationFrame(frame); }
+  function frame(t) { const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; now += dt; update(dt); BGM.play(mode !== 'play' ? 'sanpo' : STAGES[stage].theme === 'wood' ? 'dohyo' : 'hare'); draw(); requestAnimationFrame(frame); }
 
   (async () => {
   try { await Promise.race([document.fonts.load('20px Yodaka', 'あ'), new Promise(r => setTimeout(r, 2000))]); } catch (e) { /* 書体なしで続ける */ }
