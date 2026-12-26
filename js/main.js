@@ -139,7 +139,7 @@
   addEventListener('blur', () => { held.length = 0; });
   // ---- 指の操作（フリックとタップ） ----
   const FLICK = 22;                        // これだけ動いたらフリック（px）
-  let finger = null;
+  let finger = null; const letGo = f => { if (f.dir) release(f.dir); };
   addEventListener('contextmenu', e => { if (touch) e.preventDefault(); });
   addEventListener('pointerdown', e => {
     if (e.pointerType === 'touch' && !touch) setTouch();
@@ -155,13 +155,13 @@
   });
   addEventListener('pointerup', e => {
     if (!finger || finger.id !== e.pointerId) return;
-    const f = finger; finger = null; wake();
+    const f = finger; finger = null; letGo(f); wake();
     if (!f.used) tap(f.x, f.y);
   });
-  addEventListener('pointercancel', e => { if (finger && finger.id === e.pointerId) finger = null; });
+  addEventListener('pointercancel', e => { if (finger && finger.id === e.pointerId) { letGo(finger); finger = null; } });
   function flick(dir) {
     if (mode === 'map') { press(dir); return; }
-    if (mode === 'play' && !fade && !card && !clearT) queued = 'flick ' + dir;
+    if (mode === 'play' && !fade && !card && !clearT) { queued = 'flick ' + dir; if (finger) { held.length = 0; held.push(finger.dir = dir); holdT = 0; } }      // 指を離さなければ、HOLD 秒後から動き続ける
   }
   function tap(cx, cy) {
     const r = hud.getBoundingClientRect(), k = 1280 / r.width, x = (cx - r.left) * k, y = (cy - r.top) * k;
