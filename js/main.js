@@ -203,12 +203,12 @@
   // ---- 著作権の表示（タイトル画面の一番下） ----
   // LICENSE ファイルと同じ文章。変えるときは両方をそろえる
   const LICENSE = `Copyright (c) 2026 daisuqe. All rights reserved.
-This game ("カバと5月場所"), including its source code, graphics, music data, and
+This game ("カバと初場所"), including its source code, graphics, music data, and
 text, is the property of the copyright holder. No license is granted to copy,
 modify, distribute, sublicense, sell, or publish any part of it, in source or
 compiled form, without prior written permission from the copyright holder.
 You may play the game as published at its official page.
-本ゲーム「カバと5月場所」(ソースコード、画像、音楽データ、文章を含む)の著作権は、
+本ゲーム「カバと初場所」(ソースコード、画像、音楽データ、文章を含む)の著作権は、
 daisuqe が保有します。著作権者の事前の書面による許可なく、全部または一部を、
 複製、改変、再配布、転載、販売、公開することを禁じます。
 公式に公開されているページで、遊ぶことは自由です。
@@ -416,7 +416,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
       shade = document.createElement('canvas'); shade.width = banner.width; shade.height = banner.height;
       const q = shade.getContext('2d'); q.drawImage(banner, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(110,50,10,.4)'; q.fillRect(0, 0, 999, 999);
     }
-    if (shade) { g.drawImage(shade, 285, 238); g.drawImage(banner, 250, 170); }
+    if (shade) { g.imageSmoothingEnabled = false; g.drawImage(shade, 299, 123, 752, 430); g.drawImage(banner, 264, 55, 752, 430); g.imageSmoothingEnabled = true; }      // 64×64 ドットを、元のゲームと同じく横長にのばす
     const n = STAGES.filter((_, i) => done(i)).length;
     text('クリア', 340, 520, 46, 'left', '#8ff08c'); text(`${n} / ${STAGES.length}`, 620, 520, 52, 'center', '#fff');
     text('Total', 340, 600, 46, 'left', '#8ff08c'); text(String(total).padStart(4, '0'), 620, 600, 52, 'center', '#fff');
