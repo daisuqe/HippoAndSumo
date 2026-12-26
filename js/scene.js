@@ -41,23 +41,20 @@ const Scene = (() => {
       this.quad(p(-1, 1, -1), p(-1, 1, 1), p(-1, -1, 1), p(-1, -1, -1), [-1, 0, 0], uv, c, layer);
       return this;
     }
-    // 輪切りをつないだ、面のはっきりした多角形の立体。axis = 'y'（下から上）か 'x'（うしろから前）
-    // rings: [軸の位置, 中心, 中心, 半径, 半径]  axis y なら x と z、axis x なら y と z。color は 色 か (輪, 角度の番号) => 色
-    loft(axis, rings, seg, color, ox = 0, oy = 0, oz = 0) {
-      const pick = typeof color === 'function' ? color : () => color;
-      const at = ([t, a, b, ra, rb], k) => { const g = (k + .5) / seg * Math.PI * 2, u = a + Math.cos(g) * ra, v = b + Math.sin(g) * rb; return axis === 'y' ? [ox + u, oy + t, oz + v] : [ox + t, oy + u, oz + v]; };
-      const mid = ([t, a, b]) => axis === 'y' ? [ox + a, oy + t, oz + b] : [ox + t, oy + a, oz + b];
-      const face = (ps, inner, col) => {
-        const n = cross(ps[1].map((v, i) => v - ps[0][i]), ps[2].map((v, i) => v - ps[0][i])); if (Math.hypot(...n) < 1e-9) return;
-        const m = norm(n), c = [0, 1, 2].map(i => (ps[0][i] + ps[1][i] + ps[2][i]) / 3 - inner[i]);
-        this.tri(ps, dot(m, c) < 0 ? m.map(v => -v) : m, null, rgb(col), L_PLAIN);
-      };
-      for (let r = 0; r + 1 < rings.length; r++) for (let k = 0; k < seg; k++) {
-        const A = at(rings[r], k), B = at(rings[r], k + 1), C = at(rings[r + 1], k + 1), D = at(rings[r + 1], k), q = mid(rings[r]).map((v, i) => (v + mid(rings[r + 1])[i]) / 2), c = pick(r, k);
-        face([A, B, C], q, c); face([A, C, D], q, c);
+    // 辺と角を45度に落とした直方体（面取り）。c = 落とす幅
+    cut(cx, cy, cz, sx, sy, sz, color, c = .06) {
+      const col = rgb(color), h = [sx / 2, sy / 2, sz / 2], o = [cx, cy, cz]; c = Math.min(c, ...h.map(v => v * .8));
+      // 軸 a の面の上にある、符号 q のかどの点
+      const at = (a, q) => [0, 1, 2].map(i => o[i] + q[i] * (h[i] - (i === a ? 0 : c)));
+      const face = (ps, n) => { for (let k = 2; k < ps.length; k++) this.tri([ps[0], ps[k - 1], ps[k]], norm(n), null, col, L_PLAIN); };
+      for (let a = 0; a < 3; a++) {
+        const b = (a + 1) % 3, d = (a + 2) % 3, q = (x, y, z) => { const r = [0, 0, 0]; r[a] = x; r[b] = y; r[d] = z; return r; };
+        for (const s of [-1, 1]) {
+          face([q(s, -1, -1), q(s, 1, -1), q(s, 1, 1), q(s, -1, 1)].map(v => at(a, v)), q(s, 0, 0));
+          for (const t of [-1, 1]) face([at(a, q(s, t, -1)), at(a, q(s, t, 1)), at(b, q(s, t, 1)), at(b, q(s, t, -1))], q(s, t, 0));
+        }
       }
-      const q = mid(rings[0]).map((v, i) => (v + mid(rings[rings.length - 1])[i]) / 2);
-      [[0, 0], [rings.length - 1, rings.length - 2]].forEach(([e, r]) => { for (let k = 0; k < seg; k++) face([mid(rings[e]), at(rings[e], k), at(rings[e], k + 1)], q, pick(r, k)); });
+      for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) { const q = [x, y, z]; face([at(0, q), at(1, q), at(2, q)], q); }
       return this;
     }
     build() {
@@ -149,45 +146,40 @@ precision mediump float; void main(){}`;
   // ---- キャラクターと箱（右向き = +x） ----
   function makeModels() {
     const skin = '#f4a98c', skin2 = '#e58f78', hair = '#272a3a', belt = '#2f7a58', white = '#f3efe6', ink = '#17151c';
-    const pu = '#9684c2', pu2 = '#a897d0', pu3 = '#7f6fae', pink = '#e0a5a0', tan = '#d99a8c';
+    const pu = '#9684c2', pu2 = '#a897d0', pink = '#e0a5a0', tan = '#d99a8c';
     const M = () => new Mesh();
-    // お相撲さん。頭と体は首のくびれがない、ひとつながりの形
+    // どちらも、角を落とした直方体の組み合わせ
+    // お相撲さん。頭と体は1本の直方体で、首のくびれがない
     const s = M();
-    s.loft('y', [[.12, 0, 0, .2, .26], [.24, 0, 0, .3, .33], [.4, .05, 0, .37, .385], [.55, .05, 0, .365, .385], [.7, .03, 0, .33, .355], [.83, .02, 0, .3, .32], [.96, .02, 0, .29, .305], [1.08, .02, 0, .28, .295], [1.18, .01, 0, .24, .25], [1.25, 0, 0, .15, .15]], 10, skin);
-    for (const z of [-1, 1]) s.loft('y', [[-.06, 0, 0, .05, .08], [0, 0, 0, .085, .125], [.06, 0, 0, .05, .09]], 6, '#ec9d84', .305, .585, .15 * z);
-    s.loft('y', [[.2, .005, 0, .31, .345], [.29, .02, 0, .365, .39], [.37, .03, 0, .39, .41]], 10, belt);                       // まわし
-    s.box(.33, .2, 0, .07, .24, .2, belt).box(-.35, .32, 0, .1, .17, .16, '#28694c');
-    s.box(.02, 1.0, .3, .08, .11, .05, skin2).box(.02, 1.0, -.3, .08, .11, .05, skin2);                                       // 耳
-    s.loft('y', [[.93, -.13, 0, .18, .25], [1.05, -.08, 0, .225, .31], [1.17, -.005, 0, .285, .29], [1.27, -.03, 0, .21, .2], [1.32, -.06, 0, .1, .1]], 10, hair);
-    s.loft('x', [[-.31, 1.29, 0, .025, .05], [-.21, 1.34, 0, .05, .06], [-.13, 1.36, 0, .035, .04], [-.02, 1.375, 0, .04, .07], [.09, 1.35, 0, .025, .11]], 6, r => r === 1 ? white : hair);   // まげ
-    for (const z of [-1, 1]) s.box(.291, 1.05, .1 * z, .03, .028, .11, ink).box(.297, .99, .095 * z, .026, .034, .07, ink);
-    s.loft('y', [[-.045, .02, 0, .035, .05], [.05, 0, 0, .012, .02]], 4, skin2, .3, .955, 0).box(.305, .875, 0, .03, .022, .13, '#a8443c');
+    s.cut(0, .68, 0, .56, 1.12, .6, skin, .1).cut(.03, .45, 0, .74, .56, .8, skin, .13);                       // 頭と体、おなか
+    s.cut(.03, .25, 0, .8, .15, .86, belt, .05).cut(.4, .19, 0, .1, .26, .24, belt, .03).cut(-.38, .3, 0, .12, .2, .2, '#28694c', .03);      // まわし
+    for (const z of [-1, 1]) s.cut(0, 1.07, .3 * z, .12, .17, .07, skin, .025);                             // 耳
+    s.cut(-.03, 1.22, 0, .58, .2, .62, hair, .08).cut(-.2, 1.06, 0, .26, .3, .62, hair, .07);
+    s.cut(-.1, 1.37, 0, .36, .12, .14, '#3b3f56', .035).cut(-.14, 1.375, 0, .08, .14, .17, white, .025).cut(.1, 1.38, 0, .11, .11, .27, '#3b3f56', .03);   // まげ
+    // 顔はタイトルの絵と同じ: 山形の太いまゆ、線のように閉じた目、横に長い赤い口。上から見るので縦は太めにしてある
+    for (const z of [-1, 1]) s.box(.274, 1.05, .118 * z, .03, .045, .165, ink).box(.274, 1.088, .112 * z, .03, .034, .1, ink).box(.274, .965, .118 * z, .03, .032, .135, ink);
+    s.box(.274, .845, 0, .03, .036, .25, '#de3e3e');
     models.sumo = s.build();
-    models.leg = M().loft('y', [[-.2, .01, 0, .1, .1], [-.1, 0, 0, .125, .12], [.06, 0, 0, .16, .14]], 7, skin).loft('y', [[-.28, .06, 0, .17, .115], [-.2, .04, 0, .14, .1], [-.16, .01, 0, .08, .08]], 7, skin2).build();
-    models.arm = M().loft('x', [[-.08, 0, 0, .07, .07], [.02, 0, 0, .11, .11], [.14, 0, 0, .095, .095], [.21, 0, 0, .078, .078]], 7, skin).loft('x', [[.18, 0, 0, .088, .088], [.27, 0, 0, .084, .084]], 7, white)
-      .loft('x', [[.26, 0, 0, .07, .07], [.33, 0, 0, .09, .1], [.41, -.01, 0, .05, .07]], 6, skin2).build();
-    // カバ。角度の番号 k は 0 が真上から時計まわり
-    const side = k => { const a = ((k + 1) % 12) / 12 * 360; return a > 95 && a < 265; }, spots = new Set(['1,0', '1,9', '2,11', '2,8', '3,1', '0,10']);
+    models.leg = M().cut(0, -.06, 0, .24, .3, .24, skin, .05).cut(.05, -.225, 0, .34, .11, .24, skin2, .04).build();
+    models.arm = M().cut(.06, 0, 0, .3, .19, .19, skin, .05).cut(.235, 0, 0, .1, .175, .175, white, .03).cut(.335, 0, 0, .15, .18, .2, skin2, .045).build();
+    // カバ
     const h = M();
-    h.loft('x', [[-.56, .02, 0, .1, .12], [-.47, .01, 0, .25, .27], [-.28, 0, 0, .35, .37], [-.06, .01, 0, .37, .385], [.1, .03, 0, .35, .36], [.22, .02, 0, .29, .31]], 12, (r, k) => side(k) ? tan : r === 4 ? pink : spots.has(r + ',' + k) ? '#b096c8' : pu);
-    h.loft('x', [[.14, .04, 0, .24, .27], [.27, .06, 0, .22, .3], [.42, .07, 0, .23, .345], [.54, .06, 0, .19, .32], [.61, .04, 0, .09, .2]], 12, (r, k) => r === 3 ? pu2 : pu);      // 鼻先
-    h.loft('x', [[.1, -.13, 0, .13, .24], [.3, -.16, 0, .13, .28], [.46, -.17, 0, .11, .27], [.54, -.16, 0, .05, .18]], 10, tan);                                            // 下あご
-    h.box(.36, -.105, 0, .34, .05, .56, '#c9573f');
+    h.cut(-.17, 0, 0, .76, .74, .76, pu, .13).cut(.17, .04, 0, .18, .62, .68, pink, .08);                       // 体、目のまわりの帯
+    h.cut(.4, .1, 0, .44, .34, .7, pu2, .1).cut(.36, -.19, 0, .42, .2, .6, tan, .07).box(.36, -.08, 0, .4, .06, .54, '#c9573f');      // 鼻先、下あご、口の中
+    for (const [x, z, w] of [[-.4, -.14, .1], [-.3, .16, .13], [-.16, -.2, .08], [-.44, .08, .07], [-.12, .04, .09]]) h.box(x, .372, z, w, .012, w, '#b9a0cf');   // せなかのもよう
     for (const z of [-1, 1]) {
-      h.loft('x', [[-.04, 0, 0, .02, .03], [0, .02, 0, .035, .045], [.03, 0, 0, .012, .02]], 6, '#4d3f75', .54, .22, .13 * z);
-      h.loft('y', [[-.07, 0, 0, .1, .09], [.02, 0, 0, .085, .075], [.06, 0, 0, .04, .035]], 8, pink, .13, .28, .235 * z);
-      h.loft('y', [[-.02, 0, 0, .066, .066], [.05, 0, 0, .06, .06], [.08, 0, 0, .03, .03]], 8, ink, .15, .285, .25 * z).box(.17, .362, .25 * z - .015, .03, .015, .03, '#ffffff');
-      h.loft('y', [[-.05, 0, 0, .045, .05], [.05, -.02, .02 * z, .07, .05], [.13, -.04, .04 * z, .02, .02]], 6, r => r ? pink : pu3, -.12, .33, .22 * z);
+      h.cut(.55, .27, .15 * z, .07, .04, .08, '#4d3f75', .015);
+      h.cut(.15, .33, .25 * z, .17, .14, .15, pink, .04).cut(.16, .37, .25 * z, .12, .12, .125, ink, .035).box(.185, .432, .25 * z - .02, .035, .01, .035, '#ffffff');
+      h.cut(-.1, .41, .27 * z, .11, .15, .13, pink, .035);
     }
     models.hippo = h.build();
     const c = M().box(0, 0, 0, .88, .88, .88, '#ffffff', L_WOOD), b = .13, e = .5 - b / 2, F = '#d8996f', F2 = '#c98a62';
     for (const i of [-e, e]) for (const j of [-e, e]) { c.box(0, i, j, 1 - 2 * b, b, b, F); c.box(i, j, 0, b, b, 1 - 2 * b, F); c.box(i, 0, j, b + .02, 1.02, b + .02, F2); }
     models.crate = c.build();
     models.cube = M().box(0, 0, 0, 1, 1, 1, '#ffffff').build();
-    // 選んでいるキャラを囲む、ひとつ欠けた八角形
-    const ring = M(), R = .74;
-    for (let k = 0; k < 8; k++) {
-      if (k === 6) continue;
+    // 選んでいるキャラを囲む八角形。back は奥がわの3辺だけ（壁に隠れないように別に描く）
+    const R = .74;
+    for (const [name, ks] of [['ring', [0, 1, 2, 3, 4, 5, 6, 7]], ['back', [5, 6, 7]]]) { const ring = M(); for (const k of ks) {
       const a0 = (k - .5) * Math.PI / 4, a1 = (k + .5) * Math.PI / 4;
       const band = (r0, r1, y0, y1, col) => {
         const q = (a, r, y) => [Math.cos(a) * r, y, Math.sin(a) * r], n = [Math.cos(k * Math.PI / 4), 0, Math.sin(k * Math.PI / 4)];
@@ -197,7 +189,7 @@ precision mediump float; void main(){}`;
       };
       band(R - .07, R - .02, 0, .1, rgb('#ffffff')); band(R - .02, R + .04, 0, .1, rgb('#7cc4f4'));
     }
-    models.ring = ring.build();
+    models[name] = ring.build(); }
   }
 
   // ---- 地形 ----
@@ -242,10 +234,10 @@ precision mediump float; void main(){}`;
         const oi = i ? 3 : 0, ii = i ? 2 : 1, oj = j ? 3 : 0, ij = j ? 2 : 1, dx = sgn(oi), dy = sgn(oj);
         const inner = pt(ii, ij), A = pt(ii, oj), B = pt(oi, ij), O = [x + P[oi], 0, y + P[oj]];
         if (!(low(dx, 0) && low(0, dy))) { face(pt(oi, oj), A, inner); face(pt(oi, oj), inner, B); continue; }
-        // 出っぱった角は、縦の辺も落とす
+        // 出っぱった角は、縦の辺も落とす。色はとなりの壁と同じ
         face(inner, A, B);
         const near = [[dx, 0], [0, dy], [dx, dy]].map(([a, b]) => [x + a, y + b]).sort((a, b) => hgt(...b) - hgt(...a))[0], F = hgt(...near);
-        wall([A[0], A[2]], [B[0], B[2]], norm([dx, 0, dy]), h - r, F, 0, 0, L_PLAIN, rim.map(v => v * .72));
+        wall([A[0], A[2]], [B[0], B[2]], norm([dx, 0, dy]), h - r, F, A[0], A[0] + r * 1.414);
         const fl = topOf(...near), ft = TILE[fl];
         m.tri([[O[0], F, O[2]], [A[0], F, A[2]], [B[0], F, B[2]]], [0, 1, 0], [O, A, B].map(p => [p[0] / ft, p[2] / ft]), white, fl);
         if (hgt(x + dx, y) < F) wall([O[0], O[2]], [B[0], B[2]], [dx, 0, 0], F, hgt(x + dx, y), O[2], B[2]);
@@ -289,12 +281,18 @@ precision mediump float; void main(){}`;
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, stex);
     gl.uniform1i(u.tex, 0); gl.uniform1i(u.shadow, 1); gl.uniform3fv(u.sun, sun); gl.uniform1f(u.time, time % 8000);
     gl.uniformMatrix4fv(u.vp, false, vp); gl.uniformMatrix4fv(u.sm, false, sm);
-    all.forEach(o => draw(o, u));
+    draw(all[0], u);
+    const rings = cast.filter(o => o.g === models.ring);
+    if (rings.length) {      // 八角形の奥がわは、うしろの壁より手前に描く。そのあと奥行きを地形だけに戻す
+      gl.clear(gl.DEPTH_BUFFER_BIT); rings.forEach(o => draw({ ...o, g: models.back }, u));
+      gl.clear(gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false); draw(all[0], u); gl.colorMask(true, true, true, true);
+    }
+    cast.forEach(o => draw(o, u));
   }
 
   // ---- 置く ----
   // 顔が見えるように少しだけ奥へ傾ける。うしろの壁にめりこまない角度と位置にしてある
-  const LEAN = .3, LEAN_Z = .74;
+  const LEAN = .3, LEAN_Z = .77;
   function sumo(x, y, yaw, o) {   // o: walk(足の動き) punch(0〜1) hop lift
     const root = chain(T(x + .5, .02 + (o.hop || 0) + (o.lift || 0), y + LEAN_Z), RX(-LEAN), RY(yaw), RZ(-(o.punch || 0) * .35), S(1.16));
     const sw = Math.sin(o.walk * Math.PI * 2) * .5;

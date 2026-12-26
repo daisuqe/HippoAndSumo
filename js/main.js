@@ -1,12 +1,12 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id), glc = $('gl'), hud = $('hud'), g = hud.getContext('2d');
-  const FONT = '"Hiragino Maru Gothic ProN", "BIZ UDPGothic", "Yu Gothic UI", "Yu Gothic", Meiryo, system-ui, sans-serif';
+  const FONT = 'Yodaka, sans-serif', dot = size => Math.max(2, Math.round(size * .14)) / .14;      // ドットの大きさが整数になる文字サイズ
   let touch = false;
   const setTouch = () => { touch = true; document.body.classList.add('touch'); };
   if (matchMedia('(pointer: coarse)').matches) setTouch();
   const YAW = { right: 0, up: Math.PI / 2, left: Math.PI, down: -Math.PI / 2 };
-  const STEP = .15, OUT = .55, PUNCH = .34;
+  const STEP = .1, OUT = .37, TURN = .12, PUNCH = .34;   // 1マス歩く・画面の外へ出る・向きを変えてから歩き出すまで・張り手（秒）
 
   // ---- 音 ----
   let ac = null, muted = false;
@@ -46,31 +46,47 @@
   let act = {}, crates = new Map(), bits = [], shake = 0, wait = 0, clearT = 0, fade = null, sweat = 0;
   let card = 0, endT = 0, fresh = new Set(), freshT = 0;      // ステージ名の表示の残り時間、新しく遊べるようになったステージ
   const pad = n => String(n).padStart(3, '0');
+  const overMin = (s, i, w = 0) => STAGES[i].min ? s + '/' + String(STAGES[i].min).padStart(w, '0') : s;      // 分母は最短の手数
 
   function load(i, showCard) {
     card = showCard ? 1.7 : 0; stage = i; st = Rules.parse(STAGES[i]); total = sumBest(i); sel = i; data.last = STAGES[i].id; store();
     for (const w of ['sumo', 'hippo']) act[w] = { x: st[w].x, y: st[w].y, fx: st[w].x, fy: st[w].y, t: 1, len: STEP, yaw: 0, walk: 0, bump: 0, punch: 0, push: 0, gone: false };
     crates = new Map(st.boxes.map(b => [b, { x: b.x, y: b.y, sink: 0 }]));
-    bits = []; wait = 0; clearT = 0; held.length = 0; queued = null;
+    bits = []; past = []; wait = 0; clearT = 0; held.length = 0; queued = null;
     Scene.setStage(st);
   }
+  const TITLE = 10;                        // タイトルは何も押さなくても、この秒数でマップへ
+  let titleT = 0;
+  const toTitle = () => { mode = 'title'; titleT = 0; };
   const toMap = () => { mode = 'map'; freshT = 0; };
+  // ---- Undo ----
+  let past = [];                           // 1マス動く前・箱を壊す前のようす
+  const snap = () => ({ boxes: st.boxes.map(b => ({ x: b.x, y: b.y })), sumo: { ...st.sumo }, hippo: { ...st.hippo }, steps: st.steps, active: st.active });
+  const canUndo = () => mode === 'play' && !card && !clearT && !fade && past.length > 0;
+  function undo() {
+    if (!canUndo()) { sfx.bump(); return; }
+    Object.assign(st, past.pop());
+    for (const w of ['sumo', 'hippo']) Object.assign(act[w], { x: st[w].x, y: st[w].y, fx: st[w].x, fy: st[w].y, t: 1, walk: 0, bump: 0, punch: 0, push: 0, gone: st[w].out });
+    crates = new Map(st.boxes.map(b => [b, { x: b.x, y: b.y, sink: 0 }]));
+    bits = []; wait = 0; shake = 0; sweat = 0; held.length = 0; queued = null; sfx.swap();
+  }
   // 黒い幕でつなぐ
   const go = f => { if (!fade) fade = { t: 0, f, done: false }; };
 
   // ---- 入力 ----
-  const held = []; let queued = null;
+  const HOLD = 1;                          // 移動キーをこの秒数押し続けたら、連続で動く
+  const held = []; let queued = null, holdT = 0;
   const isDir = k => k in Rules.DIRS;
   function press(k) {
     wake();
     if (fade) return;
     if (mode === 'title') {
-      if (k === 'a') { sfx.start(); go(toMap); }
+      sfx.start(); go(toMap);              // どのボタンでもよい
       return;
     }
     if (mode === 'map') {
       if (isDir(k)) { const n = StageMap.move(sel, k); if (n !== sel) { sel = n; sfx.sumo(); } }
-      if (k === 'quit') go(() => { mode = 'title'; });
+      if (k === 'quit') go(toTitle);
       if (k === 'a') { if (StageMap.playable(done, sel)) { sfx.start(); go(() => { mode = 'play'; load(sel, true); }); } else sfx.bump(); }
       return;
     }
@@ -78,17 +94,22 @@
     if (k === 'quit') { go(toMap); return; }
     if (clearT) return;
     if (card) { if (k === 'a') card = Math.min(card, .01); return; }
-    if (isDir(k)) { held.push(k); queued = k; }
+    if (isDir(k)) { held.push(k); holdT = 0; queued = k; }
+    else if (k === 'undo') undo();
     else if (k === 'y') { sfx.retry(); go(() => load(stage)); }
     else if (k === 'b' || k === 'a') queued = k;
   }
   const release = k => { for (let i; (i = held.indexOf(k)) >= 0;) held.splice(i, 1); };
-  const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyA: 'a', Space: 'a', Enter: 'a', KeyZ: 'a', KeyB: 'b', KeyX: 'b', KeyY: 'y', KeyR: 'y', Escape: 'quit' };
+  const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyA: 'a', Space: 'a', Enter: 'a', KeyX: 'a', KeyB: 'b', KeyZ: 'b', KeyY: 'y', KeyR: 'y', Escape: 'quit', KeyU: 'undo', Backspace: 'undo' };
   addEventListener('keydown', e => {
-    if (e.ctrlKey || e.metaKey || e.altKey || modal()) return;
-    if (e.code === 'KeyM' && !e.repeat) { muted = !muted; document.querySelector('[data-m=sound]').textContent = '音：' + (muted ? 'オフ' : 'オン'); }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (apps.open || license.open) return;
+    if (mode === 'title' && (e.target === appsBtn || e.target === copyBtn) && /^( |Enter)$/.test(e.key)) return;      // タイトルにあるボタンは標準の動きで押せるように
+    if (mode === 'title') { if (!e.repeat && !/^(F\d+|Shift|Tab)$/.test(e.key)) { e.preventDefault(); press('a'); } return; }
+    if (e.key.toLowerCase() === 'm' || e.code === 'KeyM') { if (!e.repeat) { if (menu.open) menu.close(); else openMenu(); } return; }
+    if (modal()) return;
     // 文字キーは配列に合わせて刻印（e.key）を優先する
-    const k = { a: 'a', b: 'b', y: 'y' }[e.key.toLowerCase()] || KEYS[e.code]; if (!k) return;
+    const k = { x: 'a', z: 'b', r: 'y', a: 'a', b: 'b', y: 'y', u: 'undo' }[e.key.toLowerCase()] || KEYS[e.code]; if (!k) return;
     e.preventDefault(); if (!e.repeat) press(k);
   });
   addEventListener('keyup', e => { const k = KEYS[e.code]; if (k) release(k); });
@@ -116,7 +137,7 @@
   });
   addEventListener('pointercancel', e => { if (finger && finger.id === e.pointerId) finger = null; });
   function flick(dir) {
-    if (mode === 'map') { press(dir); return; }
+    if (mode === 'map' || mode === 'title') { press(dir); return; }
     if (mode === 'play' && !fade && !card && !clearT) queued = 'flick ' + dir;
   }
   function tap(cx, cy) {
@@ -140,47 +161,112 @@
   }
 
   // ---- メニュー ----
-  const menu = $('menu'), help = $('help'), modal = () => menu.open || help.open;
-  $('menuBtn').addEventListener('click', () => { wake(); if (!fade && !modal()) { held.length = 0; queued = null; menu.showModal(); } });
+  const menu = $('menu'), help = $('help'), apps = $('apps'), appsBtn = $('appsBtn'), modal = () => menu.open || help.open || apps.open || license.open, license = $('license'), copyBtn = $('copyBtn');
+  function openMenu() { wake(); if (mode === 'play' && !fade && !modal()) { held.length = 0; queued = null; menu.querySelector('[data-m=undo]').disabled = !canUndo(); menu.showModal(); } }
+  for (const id of ['menuBtn', 'menuKey']) $(id).addEventListener('click', openMenu);
+  $('menuKey').addEventListener('mousedown', e => e.preventDefault());      // 押したあとスペースキーなどで開かないように
   $('harite').addEventListener('pointerdown', e => { e.preventDefault(); wake(); press('a'); });
   $('harite').addEventListener('click', e => { if (e.detail === 0) press('a'); });      // キーボードや読み上げからの操作
-  for (const d of [menu, help]) d.addEventListener('click', e => {
+  for (const d of [menu, help, license]) d.addEventListener('click', e => {
     const m = e.target.dataset.m;
     if (!m && e.target !== d) return;
-    if (m === 'sound') { muted = !muted; e.target.textContent = '音：' + (muted ? 'オフ' : 'オン'); return; }
+    if (m === 'sound') { muted = !muted; e.target.textContent = 'サウンド：' + (muted ? 'オフ' : 'オン'); return; }
     d.close();
     if (m === 'help') help.showModal();
+    if (m === 'undo') press('undo');
     if (m === 'retry') press('y');
-    if (m === 'quit') press('quit');
+    if (m === 'title' && !fade) go(toTitle);
   });
+  // ---- 著作権の表示（タイトル画面の一番下） ----
+  // LICENSE ファイルと同じ文章。変えるときは両方をそろえる
+  const LICENSE = `Copyright (c) 2026 daisuqe. All rights reserved.
+This game ("カバと5月場所"), including its source code, graphics, music data, and
+text, is the property of the copyright holder. No license is granted to copy,
+modify, distribute, sublicense, sell, or publish any part of it, in source or
+compiled form, without prior written permission from the copyright holder.
+You may play the game as published at its official page.
+本ゲーム「カバと5月場所」(ソースコード、画像、音楽データ、文章を含む)の著作権は、
+daisuqe が保有します。著作権者の事前の書面による許可なく、全部または一部を、
+複製、改変、再配布、転載、販売、公開することを禁じます。
+公式に公開されているページで、遊ぶことは自由です。
+`;
+  // 画面の幅で折り返せるように、文の途中の改行だけつないで見せる
+  for (const s of LICENSE.trim().replace(/([^.。\n])\n/g, (m, c) => /[\x20-\x7e]/.test(c) ? c + ' ' : c).split('\n')) $('licenseText').append(Object.assign(document.createElement('p'), { textContent: s }));
+  copyBtn.addEventListener('click', () => { if (mode === 'title' && !fade && !modal()) { license.showModal(); license.scrollTop = 0; } });
+  license.addEventListener('close', () => copyBtn.focus());
+  // ---- アプリ一覧へ移動するボタン（タイトル画面の右上） ----
+  const APPS_URL = 'https://daisuqe.github.io/';
+  const APPS_ICON = [
+    '......###...###.',
+    '.....#...#.#...#',
+    '.....#...#.#...#',
+    '.....#..#..#..#.',
+    '.....#..#..#..#.',
+    '....##..####..#.',
+    '..##.......#..#.',
+    '.#............#.',
+    '#.............#.',
+    '#..............#',
+    '############...#',
+    '............#..#',
+    '.###########...#',
+    '.#............#.',
+    '..##........##..',
+    '....########....'
+  ];
+  const appsCtx = appsBtn.querySelector('canvas').getContext('2d'); appsCtx.fillStyle = '#fff';
+  APPS_ICON.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') appsCtx.fillRect(x, y, 1, 1); }));
+  appsBtn.addEventListener('click', () => {
+    if (mode !== 'title' || fade || modal()) return;
+    const ja = /^ja/i.test(navigator.language || ''), p = $('appsT'); p.lang = ja ? 'ja' : 'en';
+    p.textContent = ja ? 'アプリ一覧に移動します。\nこのゲームを離れますがよろしいですか？' : 'This will take you to the app list.\nDo you want to leave this game?';
+    apps.showModal(); apps.querySelector('[data-a=no]').focus();      // 誤操作を防ぐため No から
+  });
+  apps.addEventListener('click', e => {
+    const a = e.target.dataset.a, r = apps.getBoundingClientRect();
+    if (a === 'yes') { location.href = APPS_URL; return; }
+    if (a === 'no' || (e.target === apps && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom))) apps.close();
+  });
+  apps.addEventListener('close', () => appsBtn.focus());
+  for (const el of [apps, appsBtn, license, copyBtn]) el.addEventListener('keydown', e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); });      // 押しっぱなしで開閉をくり返さないように
   // ゲームパッド（ボタンの位置は Switch と同じ: 右 = A、下 = B、左 = Y）
   const padOld = {};
   function pollPad() {
     if (modal()) return;
     const p = navigator.getGamepads && [...navigator.getGamepads()].find(q => q && q.connected); if (!p) return;
     const b = i => !!(p.buttons[i] && p.buttons[i].pressed), ax = p.axes[0] || 0, ay = p.axes[1] || 0, hor = Math.abs(ax) >= Math.abs(ay);
-    const s = { up: b(12) || (!hor && ay < -.5), down: b(13) || (!hor && ay > .5), left: b(14) || (hor && ax < -.5), right: b(15) || (hor && ax > .5), a: b(1), b: b(0), y: b(2), quit: b(8) };
+    const s = { up: b(12) || (!hor && ay < -.5), down: b(13) || (!hor && ay > .5), left: b(14) || (hor && ax < -.5), right: b(15) || (hor && ax > .5), a: b(1), b: b(0), y: b(2), undo: b(4), quit: b(8) };
     for (const k in s) { if (s[k] && !padOld[k]) press(k); if (!s[k] && padOld[k]) release(k); padOld[k] = s[k]; }
   }
 
   // ---- 進行 ----
   function step(dir) {
-    const who = st.active, a = act[who], fx = st[who].x, fy = st[who].y, r = Rules.move(st, dir);
-    if (r.type === 'turn') { wait = .24; return; }
+    const who = st.active, a = act[who], fx = st[who].x, fy = st[who].y, before = snap(), r = Rules.move(st, dir);
+    if (r.type === 'turn') { wait = TURN; return; }
     if (r.type === 'blocked') { a.bump = 1; a.bd = Rules.DIRS[dir]; wait = .26; if (r.box) { a.push = 1; sweat = who === 'hippo' ? 1 : 0; } sfx.bump(); return; }
+    past.push(before);
     Object.assign(a, { fx, fy, t: 0, len: r.exit ? OUT : STEP });
     a.x = st[who].x + (r.exit ? 3.5 : 0); a.y = st[who].y;
     if (r.box) { const c = crates.get(r.box); Object.assign(c, { fx: c.x, fy: c.y, tx: r.box.x, ty: r.box.y, by: a }); a.push = 1; sfx.push(); splash(r.box.x, r.box.y, 5); }
     else sfx[who]();
+    if (who === 'hippo') trail(fx, fy, Rules.DIRS[dir]);
     if (r.exit) sfx.out();
+  }
+  // カバが泳ぎ出したとき、おしりの両わきから後ろへ軽く飛ぶ水しぶき。d = 進む向き
+  function trail(x, y, d) {
+    for (let i = 0; i < 8; i++) {
+      const side = i % 2 ? 1 : -1, out = side * (.12 + Math.random() * .28), back = .3 + Math.random() * .15, vb = 1 + Math.random() * 1.6, vs = side * (.2 + Math.random() * .8), z = .06 + Math.random() * .05;
+      bits.push({ p: [x + .5 - d[0] * back - d[1] * out, Scene.WATER + .12, y + .5 - d[1] * back + d[0] * out], v: [-d[0] * vb - d[1] * vs, 1.6 + Math.random() * 1.6, -d[1] * vb + d[0] * vs], r: [0, 0, 0], w: 0, s: [z, z, z], c: i % 3 ? [.72, .92, 1] : [1, 1, 1], life: .32 + Math.random() * .12 });
+    }
   }
   function splash(x, y, n) {
     for (let i = 0; i < n; i++) bits.push({ p: [x + .5 + (Math.random() - .5) * .8, Scene.WATER + .1, y + .5 + (Math.random() - .5) * .8], v: [(Math.random() - .5) * 2, 2 + Math.random() * 2, (Math.random() - .5) * 2], r: [0, 0, 0], w: 0, s: [.09, .09, .09], c: [.72, .92, 1], life: .5 });
   }
   function hit() {
-    const a = act.sumo, b = Rules.smash(st);
+    const a = act.sumo, before = snap(), b = Rules.smash(st);
     a.hit = true;
     if (!b) { sfx.miss(); return; }
+    past.push(before);
     crates.delete(b); sfx.smash(); shake = 1;
     for (let i = 0; i < 18; i++) bits.push({ p: [b.x + .5 + (Math.random() - .5) * .7, -.2 + Math.random() * .3, b.y + .5 + (Math.random() - .5) * .7], v: [(Math.random() - .5) * 6, 3 + Math.random() * 5, (Math.random() - .5) * 6], r: [Math.random() * 6, Math.random() * 6, Math.random() * 6], w: 8, s: [.12 + Math.random() * .4, .06, .12], c: i % 2 ? [.85, .6, .43] : [.46, .33, .25], life: .75 });
     splash(b.x, b.y, 12);
@@ -189,6 +275,7 @@
     pollPad();
     if (fade) { fade.t += dt / .28; if (fade.t >= 1 && !fade.done) { fade.done = true; fade.f(); } if (fade.t >= 2) fade = null; }
     if (modal()) return;
+    if (mode === 'title') { titleT += dt; if (titleT >= TITLE && !fade) go(toMap); return; }
     if (mode === 'end') { endT += dt; return; }
     if (mode === 'map') { if (!fade || fade.done) freshT += dt; return; }
     if (mode !== 'play') return;
@@ -196,8 +283,8 @@
     let busy = false;
     for (const w of ['sumo', 'hippo']) {
       const a = act[w], p = st[w];
-      if (a.t < 1) { a.t = Math.min(1, a.t + dt / a.len); a.walk += dt * 3; if (a.t < 1) busy = true; else { a.walk = 0; if (p.out) { a.gone = true; if (Rules.cleared(st)) win(); else if (st.active === w) { Rules.swap(st); sfx.swap(); held.length = 0; } } } }
-      let d = YAW[p.dir] - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); a.yaw += d * Math.min(1, dt * 18);
+      if (a.t < 1) { a.t += dt / a.len; if (a.t > .999) a.t = 1; a.walk += dt * 4.5; if (a.t < 1) busy = true; else { a.walk = 0; if (p.out) { a.gone = true; if (Rules.cleared(st)) win(); else if (st.active === w) { Rules.swap(st); sfx.swap(); held.length = 0; } } } }
+      let d = YAW[p.dir] - a.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); a.yaw += d * Math.min(1, dt * 36);
       a.bump = Math.max(0, a.bump - dt * 6); a.push = Math.max(0, a.push - dt * 4);
       if (a.punch) { a.punch += dt / PUNCH; busy = true; if (a.punch > .6 && !a.hit) hit(); if (a.punch >= 1) a.punch = 0; }
     }
@@ -209,6 +296,7 @@
     for (const b of bits) { b.life -= dt; b.v[1] -= 16 * dt; for (let i = 0; i < 3; i++) { b.p[i] += b.v[i] * dt; b.r[i] += b.w * dt; } }
     bits = bits.filter(b => b.life > 0);
     shake = Math.max(0, shake - dt * 4); sweat = Math.max(0, sweat - dt * 2); wait = Math.max(0, wait - dt);
+    if (held.length) holdT += dt;
     if (clearT) { clearT += dt; if (clearT > 2 && !fade) next(); return; }
     if (busy || fade) return;
     if (queued && !isDir(queued)) {
@@ -219,7 +307,7 @@
       else { act.hippo.push = 1; sfx.miss(); }
       return;
     }
-    const d = queued || (wait ? null : held[held.length - 1]);
+    const d = queued || (wait || holdT < HOLD ? null : held[held.length - 1]);
     if (d) { queued = null; step(d); }
   }
   // 右上（最後）のステージをクリアすると、土俵の画面へ
@@ -235,16 +323,20 @@
 
   // ---- 2D（タイトルと文字） ----
   const image = src => { const i = new Image(); i.src = src; return i; };
-  const doodle = image(TEX.doodle), banner = image(TEX.banner), cardArt = image(TEX.card), pressA = image(ART.pressA), doodleTouch = image(TEX.doodleTouch), pressTouch = image(ART.pressTouch);
+  const doodle = image(TEX.doodle), banner = image(TEX.banner), cardArt = image(TEX.card), doodleTouch = image(TEX.doodleTouch);
   function pixels(rows) {
-    const c = document.createElement('canvas'); c.width = 65; c.height = 62; const q = c.getContext('2d');
+    const c = document.createElement('canvas'); c.width = 72; c.height = 62; const q = c.getContext('2d');
     rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') { q.fillStyle = ART.colors[ch]; q.fillRect(x, y, 1, 1); } }));
     return c;
   }
   const face = pixels(ART.face), ttl = pixels(ART.title), late = pixels(ART.late);
-  const grassArt = image(TEX.grass);
+  const mapArt = { grass: image(TEX.grass), rock: image(TEX.rock), ring: image(TEX.ring), roof: image(TEX.roof) };
   const DOT = 11.565, AX = 284.5, AY = 2.5;
-  function text(s, x, y, size, align = 'center', weight = 600, col = '#eefaf0') { g.font = `${weight} ${size}px ${FONT}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y); }
+  function text(s, x, y, size, align = 'center', col = '#eefaf0') {
+    const z = dot(size); g.font = `${z}px ${FONT}`; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = col;
+    if (align !== 'left') x -= g.measureText(s).width / (align === 'center' ? 2 : 1);
+    g.fillText(s, Math.round(x), Math.round(y + z * .35));
+  }
   function drop(x, y, d) {
     x = Math.round(x); y = Math.round(y);
     g.fillStyle = '#8fe6f2'; g.fillRect(x - d, y - 2 * d, 2 * d, 4 * d); g.fillRect(x - 2 * d, y - d, 4 * d, 2 * d);
@@ -254,47 +346,46 @@
   // タイトルのお相撲さんは右へ走っている。1歩ごとに上下にはずみ、前後にゆれる
   const PACE = 2.7;                        // 1秒の歩数
   const run = t => { const a = t * PACE * Math.PI; return [Math.sin(a * 2 + .7) * 13, (1 - Math.abs(Math.sin(a))) * 34]; };
-  // 走ると頭や肩から飛び散る汗。着地に合わせて出て、うしろ（左）へ飛んで落ちる
-  const SWEAT = [[560, 95], [545, 215], [600, 40], [720, 30], [540, 330], [870, 130], [900, 300], [600, 400], [650, 130], [880, 60]];
+  // 走ると髪や首すじ、肩から飛び散る汗。うしろ（左）へ飛んで落ちる。顔の右半分からは出さない
+  const SWEAT = [[560, 95], [545, 215], [610, 70], [650, 130], [540, 330], [600, 400], [730, 55], [800, 45], [870, 60]];
   const rand = n => { const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); };
   function drawSweat() {
     const steps = 3, len = steps / PACE;      // 1つの汗は3歩ぶんの時間だけ飛ぶ
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 9; i++) {
       const p = now / len + (i % steps) / steps, n = Math.floor(p), t = (p - n) * len, id = i * 57 + n * 13, born = n * len - (i % steps) / steps * len;
-      const [sx, sy] = SWEAT[Math.floor(rand(id) * SWEAT.length)], [dx, dy] = run(born), front = sx > 800 && rand(id + 1) < .6;
-      const vx = front ? 90 + rand(id + 2) * 230 : -(170 + rand(id + 2) * 420), vy = -(120 + rand(id + 3) * 430), k = t / len;
+      const [sx, sy] = SWEAT[Math.floor(rand(id) * SWEAT.length)], [dx, dy] = run(born);
+      const top = sx > 700;          // 前髪がわの汗は、顔にかからないように高く速く飛ばす
+      const vx = -((top ? 680 : 320) + rand(id + 2) * (top ? 425 : 730)), vy = -((top ? 320 : 120) + rand(id + 3) * (top ? 200 : 430)), k = t / len;
       g.globalAlpha = Math.min(1, (1 - k) * 4); drop(sx + dx + vx * t, sy + dy + vy * t + 520 * t * t, DOT * (.45 + rand(id + 4) * .55) * (1 - k * .35));
     }
     g.globalAlpha = 1;
   }
   function drawTitle() {
     g.fillStyle = '#60e2e8'; g.fillRect(0, 0, 1280, 720);
-    for (const x of [-47, 105, 1030, 1184]) for (let y = -22; y < 720; y += 155) g.drawImage(touch ? pressTouch : pressA, x, y);
     g.imageSmoothingEnabled = false;
-    const put = (c, dx = 0, dy = 0) => g.drawImage(c, AX + dx, AY + dy, 65 * DOT, 62 * DOT);
+    const put = (c, dx = 0, dy = 0) => g.drawImage(c, AX + dx, AY + dy, 72 * DOT, 62 * DOT);
     put(face, ...run(now)); drawSweat(); put(ttl);
     put(late, Math.floor(now * 3) % 2 * 3, 0);
     g.imageSmoothingEnabled = true;
   }
   function drawHud() {
     if (st.look.includes('_')) { g.imageSmoothingEnabled = false; [246, 518, 798].forEach((x, i) => g.drawImage(touch ? doodleTouch : doodle, i * 64, 0, 64, 64, x, 445, 237, 237)); g.imageSmoothingEnabled = true; }
-    text(String(stage + 1), stage < 9 ? 1187 : 1176, 176, stage < 9 ? 132 : 112, 'center', 700);
-        text('Step', 1193, 437, 32); text(pad(st.steps), 1193, 491, 42, 'center', 700);
-    text('Total', 1193, 543, 32); text(String(total + st.steps).padStart(4, '0'), 1193, 604, 50, 'center', 700);
+    text(String(stage + 1), stage < 9 ? 1187 : 1176, 176, stage < 9 ? 132 : 112, 'center');
+        text('Step', 1193, 437, 35); text(overMin(pad(st.steps), stage, 3), 1193, 491, 28, 'center');
+    text('Total', 1193, 543, 35); text(String(total + st.steps).padStart(4, '0'), 1193, 604, 50, 'center');
     if (!touch) {
-      text('↑↓←→：移動', 214, 445, 26, 'right'); text('B：操作切り替え', 214, 488, 26, 'right'); text('A：箱を壊す', 30, 534, 27, 'left');
-      text('Y：ステージ', 30, 578, 27, 'left'); text('リトライ', 82, 624, 27, 'left');
+      ['↑↓←→:いどう', 'Z:こうたい', 'X:ハリテ', 'R:リトライ', 'U:Undo'].forEach((s, i) => text(s, 18, 447 + i * 48, 35, 'left'));
     }
     if (clearT > .15) {
       const k = Math.min(1, (clearT - .15) * 5), s = 1 + (1 - k) * .8;
-      g.save(); g.globalAlpha = k; g.translate(640, 250); g.scale(s, s); g.lineJoin = 'round'; g.lineWidth = 22; g.strokeStyle = '#fff'; g.font = `800 120px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.save(); g.globalAlpha = k; g.translate(640, 250); g.scale(s, s); g.lineJoin = 'round'; g.lineWidth = 22; g.strokeStyle = '#fff'; g.font = `${dot(130)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.strokeText('クリア！', 0, 0); g.fillStyle = ART.colors.p; g.fillText('クリア！', 0, 0); g.restore();
     }
   }
   function drawCard() {
     g.fillStyle = '#d2f5ff'; g.fillRect(0, 0, 1280, 720);
     g.imageSmoothingEnabled = false; g.drawImage(cardArt, 61, -6, 43 * 19.29, 33 * 19.29); g.imageSmoothingEnabled = true;
-    text(String(stage + 1), stage < 9 ? 1036 : 1068, 372, stage < 9 ? 440 : 280, 'center', 700, '#74bbff');
+    text(String(stage + 1), stage < 9 ? 1036 : 1068, 372, stage < 9 ? 440 : 280, 'center', '#74bbff');
   }
   let shade = null;
   function drawEnd() {
@@ -304,9 +395,9 @@
     }
     if (shade) { g.drawImage(shade, 285, 238); g.drawImage(banner, 250, 170); }
     const n = STAGES.filter((_, i) => done(i)).length;
-    text('クリア', 340, 520, 46, 'left', 700, '#8ff08c'); text(`${n} / ${STAGES.length}`, 620, 520, 52, 'center', 700, '#fff');
-    text('Total', 340, 600, 46, 'left', 700, '#8ff08c'); text(String(total).padStart(4, '0'), 620, 600, 52, 'center', 700, '#fff');
-    if (endT > 1.5) text(touch ? 'タップでマップへ' : 'A：マップへ', 890, 646, 28);
+    text('クリア', 340, 520, 46, 'left', '#8ff08c'); text(`${n} / ${STAGES.length}`, 620, 520, 52, 'center', '#fff');
+    text('Total', 340, 600, 46, 'left', '#8ff08c'); text(String(total).padStart(4, '0'), 620, 600, 52, 'center', '#fff');
+    if (endT > 1.5) text(touch ? 'タップでマップへ' : 'X:マップへ', 890, 646, 28);
   }
   // クリア画面: 二人が左から到着する
   function drawHall() {
@@ -339,16 +430,18 @@
   function draw() {
     resize();
     const cl = document.body.classList, playing = mode === 'play' && !card && !clearT;
+    cl.toggle('title', mode === 'title');
     cl.toggle('play', playing); cl.toggle('sumo', playing && st.active === 'sumo' && !st.sumo.out);
     if (mode === 'play' && !card) draw3D(); else if (mode === 'end') drawHall();
     g.setTransform(hud.width / 1280, 0, 0, hud.height / 720, 0, 0); g.clearRect(0, 0, 1280, 720);
-    if (mode === 'title') drawTitle(); else if (mode === 'map') StageMap.draw(g, { sel, best, done, fresh, freshT, now, touch, text, grass: grassArt }); else if (mode === 'play') { if (card) drawCard(); else drawHud(); } else drawEnd();
+    if (mode === 'title') drawTitle(); else if (mode === 'map') StageMap.draw(g, { sel, best, done, fresh, freshT, now, touch, text, art: mapArt }); else if (mode === 'play') { if (card) drawCard(); else drawHud(); } else drawEnd();
     if (fade) { g.globalAlpha = fade.t < 1 ? fade.t : 2 - fade.t; g.fillStyle = '#10281a'; g.fillRect(0, 0, 1280, 720); g.globalAlpha = 1; }
   }
   let last = 0;
   function frame(t) { const dt = Math.min(.05, (t - last) / 1000 || 0); last = t; now += dt; update(dt); draw(); requestAnimationFrame(frame); }
 
   (async () => {
+  try { await Promise.race([document.fonts.load('20px Yodaka', 'あ'), new Promise(r => setTimeout(r, 2000))]); } catch (e) { /* 書体なしで続ける */ }
   let ok = false; try { ok = await Scene.init(glc); } catch (e) { console.error(e); }
   if (!ok) { document.body.textContent = 'このブラウザでは WebGL2 が使えないため、遊べません。'; document.body.style.color = '#fff'; return; }
   // 開発用: コンソールから game.load(3) でステージ3へ
