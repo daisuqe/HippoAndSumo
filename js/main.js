@@ -264,12 +264,14 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
   }
 
   // ---- 進行 ----
-  function step(dir) {
+  // auto = 押し続けての連続移動。箱を押しているあいだは、行きすぎないように PUSH 倍の時間をかける
+  const PUSH = 3;
+  function step(dir, auto) {
     const who = st.active, a = act[who], fx = st[who].x, fy = st[who].y, before = snap(), r = Rules.move(st, dir);
     if (r.type === 'turn') { wait = TURN; return; }
     if (r.type === 'blocked') { a.bump = 1; a.bd = Rules.DIRS[dir]; wait = .26; if (r.box) { a.push = 1; sweat = who === 'hippo' ? 1 : 0; } sfx.bump(); return; }
     past.push(before);
-    Object.assign(a, { fx, fy, t: 0, len: r.exit ? OUT : STEP });
+    Object.assign(a, { fx, fy, t: 0, len: r.exit ? OUT : r.box && auto ? STEP * PUSH : STEP });
     a.x = st[who].x + (r.exit ? 3.5 : 0); a.y = st[who].y;
     if (r.box) { const c = crates.get(r.box); Object.assign(c, { fx: c.x, fy: c.y, tx: r.box.x, ty: r.box.y, by: a }); a.push = 1; sfx.push(); splash(r.box.x, r.box.y, 5); }
     else sfx[who]();
@@ -332,7 +334,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
       return;
     }
     const d = queued || (wait || holdT < HOLD ? null : held[held.length - 1]);
-    if (d) { queued = null; step(d); }
+    if (d) { const auto = !queued; queued = null; step(d, auto); }
   }
   // 右上（最後）のステージをクリアすると、土俵の画面へ
   function win() {
