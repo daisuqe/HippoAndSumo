@@ -270,7 +270,7 @@ precision mediump float; void main(){}`;
 
   // 画面と同じ見えかたになるカメラ（真上から少しだけ手前に倒す）
   const TILT = 11.5 * Math.PI / 180, DIST = 42;
-  const sun = norm([-.3, 1, -.14]);
+  const sun = norm([-.14, 1, -.14]);     // 影は右と下へ同じ長さだけのびる
   const add = (model, m, tint) => list.push({ g: models[model], m, tint });
 
   // かざり。動物は顔が見えるように、お相撲さんと同じ角度だけ奥へ傾ける。ときどき小さくはねる
