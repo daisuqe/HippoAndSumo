@@ -122,21 +122,21 @@ const StageMap = (() => {
     for (const [w, col] of [[8, '#1f5fae'], [4, '#fff']]) { g.lineWidth = w; g.strokeStyle = col; g.lineJoin = 'round'; shape(g, s, q + 2); g.stroke(); }
     // 左がわ: えらんでいるステージ
     const done = o.done(o.sel), ok = can[o.sel], count = cells.filter((_, i) => o.done(i)).length;
-    g.fillStyle = 'rgba(16,70,150,.55)'; g.beginPath(); g.roundRect(BACK.x, BACK.y, BACK.w, BACK.h, 14); g.fill(); o.text('◀ タイトル', BACK.x + BACK.w / 2, BACK.y + 24, 21, 'center', '#fff');
-    o.text(`クリア ${count} / ${cells.length}`, 540, 46, 35, 'right', '#fff');
+    g.fillStyle = 'rgba(16,70,150,.55)'; g.beginPath(); g.roundRect(BACK.x, BACK.y, BACK.w, BACK.h, 14); g.fill(); o.text(I18N.t('back'), BACK.x + BACK.w / 2, BACK.y + 24, 21, 'center', '#fff');
+    o.text(`${I18N.t('cleared')} ${count} / ${cells.length}`, 540, 46, 35, 'right', '#fff');
     if (count) {                           // クリアした面の手数の合計 / その面の最短の合計
       const sum = f => STAGES.reduce((n, s, i) => n + (o.done(i) ? f(s, i) : 0), 0);
-      o.text(`テスウ ${sum((s, i) => o.best(i))}/${sum((s, i) => s.min || o.best(i))}`, 540, 84, 28, 'right', '#fff');
+      o.text(`${I18N.t('steps')} ${sum((s, i) => o.best(i))}/${sum((s, i) => s.min || o.best(i))}`, 540, 84, 28, 'right', '#fff');
     }
-    o.text('ステージ ' + (o.sel + 1), 40, 122, 50, 'left', '#fff');
+    o.text(I18N.t('stage') + ' ' + (o.sel + 1), 40, 122, 50, 'left', '#fff');
     const level = 1 + Math.floor((cells[o.sel].c + cells[o.sel].r) / 2);
-    o.text('むずかしさ', 40, 182, 35, 'left', '#fff');
+    o.text(I18N.t('level'), 40, 182, 35, 'left', '#fff');
     for (let k = 0; k < 7; k++) { g.fillStyle = k < level ? '#ffe27a' : 'rgba(16,70,150,.4)'; g.fillRect(212 + k * 30, 171, 22, 22); }
     g.fillStyle = '#fff'; g.fillRect(36, 220, 508, 258); preview(g, STAGES[o.sel], 40, 224, 25, !done);
     if (!ok) { g.fillStyle = 'rgba(12,50,110,.62)'; g.fillRect(40, 224, 500, 250); }
-    o.text(done ? 'ベスト ' + o.best(o.sel) + (STAGES[o.sel].min ? '/' + STAGES[o.sel].min : '') : ok ? 'まだクリアしていません' : 'となりをクリアするとあそべます', 290, 530, 35, 'center', gold(o.sel) ? '#ffe36b' : '#fff');
+    o.text(done ? I18N.t('best') + ' ' + o.best(o.sel) + (STAGES[o.sel].min ? '/' + STAGES[o.sel].min : '') : ok ? I18N.t('yet') : I18N.t('locked'), 290, 530, 35, 'center', gold(o.sel) ? '#ffe36b' : '#fff');
     g.fillStyle = ok ? '#d9573f' : 'rgba(16,70,150,.4)'; g.beginPath(); g.roundRect(START.x, START.y, START.w, START.h, 24); g.fill();
-    o.text(o.touch ? 'はじめる' : 'X:はじめる', START.x + START.w / 2, START.y + 41, 43, 'center', ok ? '#fff' : 'rgba(255,255,255,.6)');
+    o.text((o.touch ? '' : 'X:') + I18N.t('go'), START.x + START.w / 2, START.y + 41, 43, 'center', ok ? '#fff' : 'rgba(255,255,255,.6)');
   }
   return { N, cells, at, near, playable, move, hit, draw };
 })();

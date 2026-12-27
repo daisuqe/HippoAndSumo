@@ -24,8 +24,8 @@
   #screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   /* スマホ用のボタン（指で操作しているときだけ出す） */
   #menuBtn, #harite { display: none; position: fixed; z-index: 2; border: 0; color: #fff; font: 400 42.857px/1 Yodaka, sans-serif; touch-action: none; cursor: pointer; }
-  #menuBtn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 48px; height: 48px; border-radius: 14px; background: rgba(20, 70, 34, .82); }
-  #menuBtn i { display: block; width: 22px; height: 3px; margin: 4px auto; border-radius: 2px; background: #fff; }
+  #menuBtn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 82px; height: 82px; border-radius: 24px; background: rgba(20, 70, 34, .82); }
+  #menuBtn i { display: block; width: 37px; height: 5px; margin: 7px auto; border-radius: 3px; background: #fff; }
   #harite { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: 132px; height: 132px; padding: 0; border-radius: 10px; background: #d9573f; box-shadow: 0 6px 0 #97331f; white-space: nowrap; }
   #harite:active { transform: translateY(4px); box-shadow: 0 1px 0 #97331f; }
   /* PC 用のメニュー。文字の大きさは画面の幅に合わせる（1280 のとき 35.7px） */
@@ -67,7 +67,18 @@
   dialog button:focus-visible { outline: 3px solid #5aa6e6; outline-offset: 2px; }
   #menu, #menu button { font-family: Yodaka, sans-serif; font-weight: 400; } #menu h2 { font-size: 28.57px; font-weight: 400; } #menu button { font-size: 21.43px; }
   #menu button:disabled { opacity: .45; cursor: default; }
-  dialog dl { margin: 0; } dialog dt { font-weight: 700; } dialog dd { margin: 0 0 10px; }
+  /* オフラインモードのスライドスイッチ。オンで緑 */
+  #offline { padding: 12px 0; border-top: 2px solid #d5ecd3; } #offline p { margin: 0; } #offline div { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-weight: 700; } #offState { font-size: 13px; }
+  #offSwitch { position: relative; flex: none; width: 64px; height: 36px; min-height: 0; margin: 0; padding: 0; border-radius: 18px; background: #a9b5aa; transition: background .15s; }
+  #offSwitch::before { content: ""; position: absolute; top: 4px; left: 4px; width: 28px; height: 28px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  #offSwitch[aria-checked=true] { background: #2fb344; } #offSwitch[aria-checked=true]::before { transform: translateX(28px); } #offSwitch:disabled { opacity: .5; cursor: default; }
+  #langs { display: flex; gap: 8px; padding-top: 12px; border-top: 2px solid #d5ecd3; } #langs button { margin: 0; padding: 0; min-height: 44px; background: #d5ecd3; color: #17351d; font-size: 15px; }
+  #langs button[aria-pressed=true] { background: #17351d; color: #fff; }
+  /* ハングルは Yodaka にないので端末の書体で出る。細く見えないように太くする */
+  html[lang=ko] :is(#menuKey, #harite, #titleBtns button, #menu h2, #menu button) { font-weight: 700; }
+  html:not([lang=ja]) dialog { font-family: "Segoe UI", system-ui, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
+  html[lang=ko] #harite { font-size: 35px; }
+  dialog dd { white-space: pre-line; } dialog dl { margin: 0; } dialog dt { font-weight: 700; } dialog dd { margin: 0 0 10px; }
   #apps { width: min(380px, calc(100vw - 32px)); text-align: center; } #apps::backdrop { background: rgba(0, 0, 0, .5); }
   #apps p { margin: 4px 0 16px; white-space: pre-line; } #apps div { display: flex; justify-content: center; gap: 16px; }
   #apps button { box-sizing: border-box; width: 110px; height: 36px; min-height: 0; margin: 0; padding: 0; font: 400 21.43px/1 Yodaka, sans-serif; }
@@ -77,23 +88,23 @@
 </style>
 </head>
 <body>
-<div id="screen"><canvas id="gl"></canvas><canvas id="hud"></canvas><button id="menuKey" tabindex="-1">M:メニュー</button>
+<div id="screen"><canvas id="gl"></canvas><canvas id="hud"></canvas><button id="menuKey" tabindex="-1" data-i="menuKey">M:メニュー</button>
   <div id="titleUi"><button id="appsBtn" type="button" aria-label="App list"><canvas width="16" height="16"></canvas></button></div>
 </div>
 <button id="menuBtn" aria-label="メニュー"><i></i><i></i><i></i></button>
-<button id="harite">ハリテ</button>
+<button id="harite" data-i="harite">ハリテ</button>
 <dialog id="menu" aria-labelledby="menuT">
-  <h2 id="menuT">メニュー</h2>
+  <h2 id="menuT" data-i="menu">メニュー</h2>
   <div>
-    <button data-m="close">つづける</button>
+    <button data-m="close" data-i="resume">つづける</button>
     <button data-m="undo">Undo</button>
-    <button data-m="retry">ステージリトライ</button>
-    <button data-m="help" class="sub">ヘルプ</button>
-    <button data-m="sound" class="sub">サウンド：オン</button>
-    <button data-m="title" class="sub">タイトルにもどる</button>
+    <button data-m="retry" data-i="retry">ステージリトライ</button>
+    <button data-m="help" class="sub" data-i="help">ヘルプ</button>
+    <button data-m="sound" class="sub" data-i="soundOn">サウンド：オン</button>
+    <button data-m="title" class="sub" data-i="toTitle">タイトルにもどる</button>
   </div>
 </dialog>
-<div id="titleBtns"><button id="startBtn" type="button">スタート</button><button id="helpBtn" type="button">ヘルプ</button></div>
+<div id="titleBtns"><button id="startBtn" type="button" data-i="start">スタート</button><button id="helpBtn" type="button" data-i="help">ヘルプ</button></div>
 <button id="copyBtn" type="button">© 2026 daisuqe. All rights reserved.</button>
 <dialog id="license" aria-labelledby="licenseT">
   <h2 id="licenseT">LICENSE</h2>
@@ -105,19 +116,24 @@
   <div><button type="button" data-a="yes" class="sub">Yes</button><button type="button" data-a="no">No</button></div>
 </dialog>
 <dialog id="help" aria-labelledby="helpT">
-  <h2 id="helpT">ヘルプ</h2>
+  <h2 id="helpT" data-i="help">ヘルプ</h2>
   <dl>
-    <dt>ゴール</dt><dd>カバとお相撲さんの二人を、矢印の方向へ出すとクリア。</dd>
-    <dt class="pc">キー</dt><dd class="pc">↑↓←→：いどう　Z：こうたい　X：ハリテ<br>R：リトライ　U：Undo　M：メニュー</dd>
-    <dt class="tc">フリック</dt><dd class="tc">その方向を向きます。もう向いていれば、1マス進みます。指を離さずに1秒待つと、離すまで進み続けます。</dd>
-    <dt class="tc">キャラをタップ</dt><dd class="tc">動かすキャラを切り替えます。</dd>
-    <dt>マップ</dt><dd>クリアしたステージの上下左右が遊べるようになります。右上ほど難しくなります。</dd>
-    <dt>カバ</dt><dd>水の中を泳いで、箱を押します。箱の向こうに箱があるときや、お相撲さんが乗っているときは押せません。</dd>
-    <dt>お相撲さん</dt><dd>地面と箱の上を歩きます。箱のほうを向いて「ハリテ」を押すと、箱を壊せます。</dd>
-    <dt>Undo</dt><dd>メニューの「Undo」で、ひとつ前に戻せます。何回でも戻せて、歩数も戻ります。</dd>
+    <dt data-i="goalT"></dt><dd data-i="goal"></dd>
+    <dt class="pc" data-i="keysT"></dt><dd class="pc" data-i="keys"></dd>
+    <dt class="tc" data-i="flickT"></dt><dd class="tc" data-i="flick"></dd>
+    <dt class="tc" data-i="tapT"></dt><dd class="tc" data-i="tap"></dd>
+    <dt data-i="mapT"></dt><dd data-i="map"></dd>
+    <dt data-i="hippoT"></dt><dd data-i="hippo"></dd>
+    <dt data-i="sumoT"></dt><dd data-i="sumo"></dd>
+    <dt>Undo</dt><dd data-i="undo"></dd>
   </dl>
-  <button data-m="close">とじる</button>
+  <div id="offline"><p data-i="offNote"></p>
+    <div><span id="offLabel" data-i="offline"></span><button id="offSwitch" type="button" role="switch" aria-checked="false" aria-labelledby="offLabel" aria-describedby="offState"></button></div>
+    <p id="offState" role="status"></p></div>
+  <div id="langs" role="group" aria-label="Language"><button type="button" data-lang="ja" lang="ja">日本語</button><button type="button" data-lang="en" lang="en">English</button><button type="button" data-lang="ko" lang="ko">한국어</button></div>
+  <button data-m="close" data-i="close" autofocus>とじる</button>
 </dialog>
+<script src="js/i18n.js"></script>
 <script src="js/art.js"></script>
 <script src="js/textures.js"></script>
 <script src="js/stages.js"></script>
@@ -127,5 +143,6 @@
 <script src="js/scene.js"></script>
 <script src="js/bgm.js"></script>
 <script src="js/main.js"></script>
+<script src="js/offline.js"></script>
 </body>
 </html>

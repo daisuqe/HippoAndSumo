@@ -1,7 +1,9 @@
 'use strict';
 (() => {
   const $ = id => document.getElementById(id), glc = $('gl'), hud = $('hud'), g = hud.getContext('2d');
-  const FONT = 'Yodaka, sans-serif', dot = size => Math.max(2, Math.round(size * .14)) / .14;      // ドットの大きさが整数になる文字サイズ
+  const WEIGHT = () => I18N.lang === 'ko' ? 700 : 400;      // ハングルは端末の書体で出るので太くする
+  const FONT = 'Yodaka, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif', dot = size => Math.max(2, Math.round(size * .14)) / .14;      // ドットの大きさが整数になる文字サイズ
+  const tr = I18N.t;                       // 今の言語の言葉
   let touch = false;
   const setTouch = () => { touch = true; document.body.classList.add('touch'); };
   if (matchMedia('(pointer: coarse)').matches) setTouch();
@@ -96,7 +98,7 @@
   const go = f => { if (!fade) fade = { t: 0, f, done: false }; };
 
   // ---- 入力 ----
-  const HOLD = 1;                          // 移動キーをこの秒数押し続けたら、連続で動く
+  const HOLD = .5;                         // 移動キーをこの秒数押し続けたら、連続で動く
   const held = []; let queued = null, holdT = 0;
   const isDir = k => k in Rules.DIRS;
   function press(k) {
@@ -193,7 +195,7 @@
   for (const d of [menu, help, license]) d.addEventListener('click', e => {
     const m = e.target.dataset.m;
     if (!m && e.target !== d) return;
-    if (m === 'sound') { muted = !muted; if (ac) BGM.mute(ac, muted); e.target.textContent = 'サウンド：' + (muted ? 'オフ' : 'オン'); return; }
+    if (m === 'sound') { muted = !muted; if (ac) BGM.mute(ac, muted); e.target.dataset.i = muted ? 'soundOff' : 'soundOn'; e.target.textContent = tr(e.target.dataset.i); return; }
     d.close();
     if (m === 'help') openHelp();
     if (m === 'undo') press('undo');
@@ -241,8 +243,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
   APPS_ICON.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') appsCtx.fillRect(x, y, 1, 1); }));
   appsBtn.addEventListener('click', () => {
     if (mode !== 'title' || fade || modal()) return;
-    const ja = /^ja/i.test(navigator.language || ''), p = $('appsT'); p.lang = ja ? 'ja' : 'en';
-    p.textContent = ja ? 'アプリ一覧に移動します。\nこのゲームを離れますがよろしいですか？' : 'This will take you to the app list.\nDo you want to leave this game?';
+    $('appsT').textContent = tr('apps');
     apps.showModal(); apps.querySelector('[data-a=no]').focus();      // 誤操作を防ぐため No から
   });
   apps.addEventListener('click', e => {
@@ -352,11 +353,11 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     rows.forEach((r, y) => [...r].forEach((ch, x) => { if (ch !== '.') { q.fillStyle = ART.colors[ch]; q.fillRect(x, y, 1, 1); } }));
     return c;
   }
-  const face = pixels(ART.face), ttl = pixels(ART.title), late = pixels(ART.late);
+  const face = pixels(ART.face); let ttl, late;
   const mapArt = { grass: image(TEX.grass), rock: image(TEX.rock), ring: image(TEX.ring), roof: image(TEX.roof) };
   const DOT = 11.565, AX = 284.5, AY = 2.5;
   function text(s, x, y, size, align = 'center', col = '#eefaf0') {
-    const z = dot(size); g.font = `${z}px ${FONT}`; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = col;
+    const z = dot(size); g.font = `${WEIGHT()} ${z}px ${FONT}`; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = col;
     if (align !== 'left') x -= g.measureText(s).width / (align === 'center' ? 2 : 1);
     g.fillText(s, Math.round(x), Math.round(y + z * .35));
   }
@@ -393,16 +394,16 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
   }
   function drawHud() {
     if (st.look.includes('_')) { g.imageSmoothingEnabled = false; [246, 518, 798].forEach((x, i) => g.drawImage(touch ? doodleTouch : doodle, i * 64, 0, 64, 64, x, 445, 237, 237)); g.imageSmoothingEnabled = true; }
-    text(String(stage + 1), stage < 9 ? 1187 : 1176, 176, stage < 9 ? 132 : 112, 'center');
+    text(String(stage + 1), stage < 9 ? 1187 : 1176, touch ? 219 : 176, stage < 9 ? 132 : 112, 'center');
         text('Step', 1193, 437, 35); text(overMin(pad(st.steps), stage, 3), 1193, 491, 28, 'center');
     text('Total', 1193, 543, 35); text(String(total + st.steps).padStart(4, '0'), 1193, 604, 50, 'center');
     if (!touch) {
-      ['↑↓←→:いどう', 'Z:こうたい', 'X:ハリテ', 'R:リトライ', 'U:Undo'].forEach((s, i) => text(s, 18, 447 + i * 48, 35, 'left'));
+      tr('hud').forEach((s, i) => text(s, 18, 447 + i * 48, 35, 'left'));
     }
     if (clearT > .15) {
       const k = Math.min(1, (clearT - .15) * 5), s = 1 + (1 - k) * .8;
-      g.save(); g.globalAlpha = k; g.translate(640, 250); g.scale(s, s); g.lineJoin = 'round'; g.lineWidth = 22; g.strokeStyle = '#fff'; g.font = `${dot(130)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.strokeText('クリア！', 0, 0); g.fillStyle = ART.colors.p; g.fillText('クリア！', 0, 0); g.restore();
+      g.save(); g.globalAlpha = k; g.translate(640, 250); g.scale(s, s); g.lineJoin = 'round'; g.lineWidth = 22; g.strokeStyle = '#fff'; g.font = `${WEIGHT()} ${dot(130)}px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.strokeText(tr('clear'), 0, 0); g.fillStyle = ART.colors.p; g.fillText(tr('clear'), 0, 0); g.restore();
     }
   }
   function drawCard() {
@@ -410,17 +411,26 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     g.imageSmoothingEnabled = false; g.drawImage(cardArt, 61, -6, 43 * 19.29, 33 * 19.29); g.imageSmoothingEnabled = true;
     text(String(stage + 1), stage < 9 ? 1036 : 1068, 372, stage < 9 ? 440 : 280, 'center', '#74bbff');
   }
-  let shade = null;
+  let shade = null, sign = null;           // クリア画面の看板の文字と、その影
+  function makeSign() {
+    sign = document.createElement('canvas'); sign.width = banner.width; sign.height = banner.height; const q = sign.getContext('2d'); q.drawImage(banner, 0, 0);
+    const goal = ART[I18N.lang] && ART[I18N.lang].goal; if (!goal) return;
+    q.clearRect(0, 34, 64, 30); q.drawImage(pixels(goal), 0, 35);      // 2行目だけ入れ替える
+  }
+  // 言語を変えたときに、文字と絵をそろえる
+  function setLang(l) { if (l) I18N.set(l); else I18N.apply(); const a = ART[I18N.lang] || ART; ttl = pixels(a.title); late = pixels(a.late); shade = null; $('menuBtn').setAttribute('aria-label', tr('menu')); }
+  $('langs').addEventListener('click', e => { if (e.target.dataset.lang) setLang(e.target.dataset.lang); });
+  setLang();
   function drawEnd() {
     if (!shade && banner.complete && banner.width) {      // 文字の影
-      shade = document.createElement('canvas'); shade.width = banner.width; shade.height = banner.height;
-      const q = shade.getContext('2d'); q.drawImage(banner, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(110,50,10,.4)'; q.fillRect(0, 0, 999, 999);
+      makeSign(); shade = document.createElement('canvas'); shade.width = banner.width; shade.height = banner.height;
+      const q = shade.getContext('2d'); q.drawImage(sign, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(110,50,10,.4)'; q.fillRect(0, 0, 999, 999);
     }
-    if (shade) { g.imageSmoothingEnabled = false; g.drawImage(shade, 299, 123, 752, 430); g.drawImage(banner, 264, 55, 752, 430); g.imageSmoothingEnabled = true; }      // 64×64 ドットを、元のゲームと同じく横長にのばす
+    if (shade) { g.imageSmoothingEnabled = false; g.drawImage(shade, 299, 123, 752, 430); g.drawImage(sign, 264, 55, 752, 430); g.imageSmoothingEnabled = true; }      // 64×64 ドットを、元のゲームと同じく横長にのばす
     const n = STAGES.filter((_, i) => done(i)).length;
-    text('クリア', 340, 520, 46, 'left', '#8ff08c'); text(`${n} / ${STAGES.length}`, 620, 520, 52, 'center', '#fff');
+    text(tr('cleared'), 340, 520, 46, 'left', '#8ff08c'); text(`${n} / ${STAGES.length}`, 620, 520, 52, 'center', '#fff');
     text('Total', 340, 600, 46, 'left', '#8ff08c'); text(String(total).padStart(4, '0'), 620, 600, 52, 'center', '#fff');
-    if (endT > 1.5) text(touch ? 'タップでマップへ' : 'X:マップへ', 890, 646, 28);
+    if (endT > 1.5) text(tr(touch ? 'tapMap' : 'keyMap'), 890, 646, 28);
   }
   // クリア画面: 二人が左から到着する
   function drawHall() {
@@ -467,7 +477,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
   (async () => {
   try { await Promise.race([document.fonts.load('20px Yodaka', 'あ'), new Promise(r => setTimeout(r, 2000))]); } catch (e) { /* 書体なしで続ける */ }
   let ok = false; try { ok = await Scene.init(glc); } catch (e) { console.error(e); }
-  if (!ok) { document.body.textContent = 'このブラウザでは WebGL2 が使えないため、遊べません。'; document.body.style.color = '#fff'; return; }
+  if (!ok) { document.body.textContent = tr('noGL'); document.body.style.color = '#fff'; return; }
   // 開発用: コンソールから game.load(3) でステージ3へ
   window.game = { load: n => { mode = 'play'; load(n - 1); }, press, release, get state() { return { mode, sel: sel + 1, stage: stage + 1, total, fade: !!fade, clear: !!clearT, card: !!card, busy: !!st && (act.sumo.t < 1 || act.hippo.t < 1 || act.sumo.punch > 0), queued, st }; }, tick: s => { for (let i = 0; i < s * 60; i++) { now += 1 / 60; update(1 / 60); } draw(); } };
   requestAnimationFrame(frame);

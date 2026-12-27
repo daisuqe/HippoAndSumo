@@ -291,10 +291,10 @@ precision mediump float; void main(){}`;
     const vp = mul(persp(2 * Math.atan(5.53 / DIST), 1280 / 720, 20, 70), look([at[0], Math.cos(TILT) * DIST, at[2] + Math.sin(TILT) * DIST], at, [0, 0, -1]));
     const sm = mul(ortho(14.5, 9.5, 1, 60), look([10 + sun[0] * 30, sun[1] * 30, 5 + sun[2] * 30], [10, 0, 5], [0, 0, -1]));
     const I = T(0, 0, 0), draw = (o, U) => { gl.uniformMatrix4fv(U.m, false, o.m); if (U.tint) gl.uniform4fv(U.tint, o.tint || [1, 1, 1, 1]); gl.bindVertexArray(o.g.vao); gl.drawArrays(gl.TRIANGLES, 0, o.g.n); };
-    const cast = list, all = [{ g: ter, m: I }, ...list]; list = [];   // 地形は影を落とさない（元のゲームと同じ見た目）
+    const cast = list, all = [{ g: ter, m: I }, ...list]; list = [];   // 地形も影を落とす（all[0]）
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, sfb); gl.viewport(0, 0, 2048, 2048); gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.useProgram(dprog); gl.uniformMatrix4fv(du.vp, false, sm); cast.forEach(o => draw(o, du));
+    gl.useProgram(dprog); gl.uniformMatrix4fv(du.vp, false, sm); all.forEach(o => draw(o, du));
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.clearColor(.08, .33, .8, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, stex);
