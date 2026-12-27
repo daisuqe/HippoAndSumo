@@ -75,6 +75,7 @@
   const overMin = (s, i, w = 0) => STAGES[i].min ? s + '/' + String(STAGES[i].min).padStart(w, '0') : s;      // 分母は最短の手数
 
   function load(i, showCard) {
+    if (showCard || i !== stage) undoOn = false;      // リトライでは消さない
     card = showCard ? 1.7 : 0; stage = i; st = Rules.parse(STAGES[i]); total = sumBest(i); sel = i; data.last = STAGES[i].id; store();
     for (const w of ['sumo', 'hippo']) act[w] = { x: st[w].x, y: st[w].y, fx: st[w].x, fy: st[w].y, t: 1, len: STEP, yaw: 0, walk: 0, bump: 0, punch: 0, push: 0, gone: false };
     crates = new Map(st.boxes.map(b => [b, { x: b.x, y: b.y, sink: 0 }]));
@@ -85,6 +86,7 @@
   const toMap = () => { mode = 'map'; freshT = 0; };
   // ---- Undo ----
   let past = [];                           // 1マス動く前・箱を壊す前のようす
+  let undoOn = false;                      // メニューで Undo をえらんだら、そのステージのあいだ右下にボタンを出す
   const snap = () => ({ boxes: st.boxes.map(b => ({ x: b.x, y: b.y })), sumo: { ...st.sumo }, hippo: { ...st.hippo }, steps: st.steps, active: st.active });
   const canUndo = () => mode === 'play' && !card && !clearT && !fade && past.length > 0;
   function undo() {
@@ -192,13 +194,15 @@
   $('menuKey').addEventListener('mousedown', e => e.preventDefault());      // 押したあとスペースキーなどで開かないように
   $('harite').addEventListener('pointerdown', e => { e.preventDefault(); wake(); press('a'); });
   $('harite').addEventListener('click', e => { if (e.detail === 0) press('a'); });      // キーボードや読み上げからの操作
+  $('undoBtn').addEventListener('pointerdown', e => { e.preventDefault(); if (e.button === 0) press('undo'); });
+  $('undoBtn').addEventListener('click', e => { if (e.detail === 0) press('undo'); });
   for (const d of [menu, help, license]) d.addEventListener('click', e => {
     const m = e.target.dataset.m;
     if (!m && e.target !== d) return;
     if (m === 'sound') { muted = !muted; if (ac) BGM.mute(ac, muted); e.target.dataset.i = muted ? 'soundOff' : 'soundOn'; e.target.textContent = tr(e.target.dataset.i); return; }
     d.close();
     if (m === 'help') openHelp();
-    if (m === 'undo') press('undo');
+    if (m === 'undo') { undoOn = true; press('undo'); }
     if (m === 'retry') press('y');
     if (m === 'title' && !fade) go(toTitle);
   });
@@ -394,11 +398,17 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     put(ttl, -265); put(late, 280 + Math.floor(now * 3) % 2 * 3, 0);      // 題名は左、「ちこくちこく」は右によせる
     g.imageSmoothingEnabled = true;
   }
+  // 右下の Undo ボタンの上のはし（1280×720 の座標）。ボタンがないときや、右下の文字にかからないときは 720
+  function undoTop() {
+    const b = $('undoBtn').getBoundingClientRect(), r = hud.getBoundingClientRect(), k = 1280 / r.width;
+    return b.width && (b.left - r.left) * k < 1275 ? (b.top - r.top) * k : 720;
+  }
   function drawHud() {
     if (st.look.includes('_')) { g.imageSmoothingEnabled = false; [246, 518, 798].forEach((x, i) => g.drawImage(touch ? doodleTouch : doodle, i * 64, 0, 64, 64, x, 445, 237, 237)); g.imageSmoothingEnabled = true; }
     text(String(stage + 1), stage < 9 ? 1187 : 1176, touch ? 219 : 176, stage < 9 ? 132 : 112, 'center');
-        text('Step', 1193, 437, 35); text(overMin(pad(st.steps), stage, 3), 1193, 491, 28, 'center');
-    text('Total', 1193, 543, 35); text(String(total + st.steps).padStart(4, '0'), 1193, 604, 50, 'center');
+    const ub = undoTop(), up = Math.min(0, ub - 520);      // ボタンが Total にかかるなら Total は出さず、Step にもかかるなら上へよける
+    text('Step', 1193, 437 + up, 35); text(overMin(pad(st.steps), stage, 3), 1193, 491 + up, 28, 'center');
+    if (ub > 635) { text('Total', 1193, 543, 35); text(String(total + st.steps).padStart(4, '0'), 1193, 604, 50, 'center'); }
     if (!touch) {
       tr('hud').forEach((s, i) => text(s, 18, 447 + i * 48, 35, 'left'));
     }
@@ -467,7 +477,7 @@ daisuqe が保有します。著作権者の事前の書面による許可なく
     const cl = document.body.classList, playing = mode === 'play' && !card && !clearT;
     cl.toggle('title', mode === 'title');
     $('titleBtns').style.opacity = fade ? Math.abs(1 - fade.t) : 1;      // 黒い幕といっしょに消える
-    cl.toggle('play', playing); cl.toggle('sumo', playing && st.active === 'sumo' && !st.sumo.out);
+    cl.toggle('play', playing); cl.toggle('undo', undoOn); cl.toggle('sumo', playing && st.active === 'sumo' && !st.sumo.out);
     if (mode === 'play' && !card) draw3D(); else if (mode === 'end') drawHall();
     g.setTransform(hud.width / 1280, 0, 0, hud.height / 720, 0, 0); g.clearRect(0, 0, 1280, 720);
     if (mode === 'title') drawTitle(); else if (mode === 'map') StageMap.draw(g, { sel, best, done, fresh, freshT, now, touch, text, art: mapArt }); else if (mode === 'play') { if (card) drawCard(); else drawHud(); } else drawEnd();

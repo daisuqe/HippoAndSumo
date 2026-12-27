@@ -23,16 +23,19 @@
   #screen { position: relative; width: min(100vw, 177.78vh); width: min(100vw, 177.78dvh); aspect-ratio: 16 / 9; overflow: hidden; background: #60e2e8; container-type: inline-size; }
   #screen canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   /* スマホ用のボタン（指で操作しているときだけ出す） */
-  #menuBtn, #harite { display: none; position: fixed; z-index: 2; border: 0; color: #fff; font: 400 42.857px/1 Yodaka, sans-serif; touch-action: none; cursor: pointer; }
+  #menuBtn, #harite, #undoBtn { display: none; position: fixed; z-index: 2; border: 0; color: #fff; font: 400 42.857px/1 Yodaka, sans-serif; touch-action: none; cursor: pointer; }
   #menuBtn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 82px; height: 82px; border-radius: 24px; background: rgba(20, 70, 34, .82); }
   #menuBtn i { display: block; width: 37px; height: 5px; margin: 7px auto; border-radius: 3px; background: #fff; }
-  #harite { left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom)); width: 132px; height: 132px; padding: 0; border-radius: 10px; background: #d9573f; box-shadow: 0 6px 0 #97331f; white-space: nowrap; }
+  #harite, #undoBtn { bottom: max(14px, env(safe-area-inset-bottom)); width: 132px; height: 132px; padding: 0; border-radius: 10px; white-space: nowrap; }
+  #harite { left: max(14px, env(safe-area-inset-left)); background: #d9573f; box-shadow: 0 6px 0 #97331f; }
+  #undoBtn { right: max(14px, env(safe-area-inset-right)); background: #3b6fc4; box-shadow: 0 6px 0 #234a8c; font-size: 35.714px; }
   #harite:active { transform: translateY(4px); box-shadow: 0 1px 0 #97331f; }
+  #undoBtn:active { transform: translateY(4px); box-shadow: 0 1px 0 #234a8c; }
   /* PC 用のメニュー。文字の大きさは画面の幅に合わせる（1280 のとき 35.7px） */
   #menuKey { display: none; position: absolute; z-index: 1; top: 0; right: 0; padding: 1.3cqw 1.4cqw; border: 0; background: none; color: #eefaf0; font: 400 2.79cqw/1 Yodaka, sans-serif; white-space: nowrap; cursor: pointer; }
   #menuKey:hover { color: #fff; text-decoration: underline; text-underline-offset: .3em; }
   .play:not(.touch) #menuKey { display: block; }
-  .touch.play #menuBtn, .touch.play.sumo #harite { display: block; }
+  .touch.play #menuBtn, .touch.play.sumo #harite, .play.undo #undoBtn { display: block; }
   /* タイトル画面の右上。アプリ一覧へ移動するボタン */
   #titleUi { display: none; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
   .title #titleUi { display: block; }
@@ -83,7 +86,7 @@
   #apps p { margin: 4px 0 16px; white-space: pre-line; } #apps div { display: flex; justify-content: center; gap: 16px; }
   #apps button { box-sizing: border-box; width: 110px; height: 36px; min-height: 0; margin: 0; padding: 0; font: 400 21.43px/1 Yodaka, sans-serif; }
   #license { width: min(560px, calc(100vw - 32px)); } #license p { margin: 0 0 10px; font-size: 14px; } #license button { font: 400 21.43px/1 Yodaka, sans-serif; }
-  @media (orientation: landscape) and (max-height: 480px) { #menu[open] { width: min(560px, calc(100vw - 32px)); } #menu div { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; } #harite { width: 117px; height: 117px; }
+  @media (orientation: landscape) and (max-height: 480px) { #menu[open] { width: min(560px, calc(100vw - 32px)); } #menu div { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; } #harite, #undoBtn { width: 117px; height: 117px; }
     #license { width: min(700px, calc(100vw - 32px)); padding: 12px 18px; } #license h2 { margin-bottom: 6px; font-size: 18px; } #license p { margin-bottom: 5px; font-size: 13px; line-height: 1.45; } #license button { min-height: 40px; } }
 </style>
 </head>
@@ -93,6 +96,7 @@
 </div>
 <button id="menuBtn" aria-label="メニュー"><i></i><i></i><i></i></button>
 <button id="harite" data-i="harite">ハリテ</button>
+<button id="undoBtn">Undo</button>
 <dialog id="menu" aria-labelledby="menuT">
   <h2 id="menuT" data-i="menu">メニュー</h2>
   <div>
